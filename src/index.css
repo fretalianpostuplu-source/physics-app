@@ -1,0 +1,29 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --bg-light: #EDF6F7;
+    --card-light: #FFFFFF;
+    --card-border-light: #D8ECEE;
+    --text-main-light: #102A2E;
+    --text-secondary-light: #4F6F75;
+    --accent-light: #0E7490;
+    --accent-hover-light: #0891B2;
+  }
+
+  .dark {
+    --bg-dark: #0E1A1C;
+    --card-dark: #162629;
+    --card-border-dark: #243D42;
+    --text-main-dark: #E6F4F5;
+    --text-secondary-dark: #8FB3B8;
+    --accent-dark: #14B8A6;
+    --accent-hover-dark: #2DD4BF;
+  }
+}
+
+body {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}

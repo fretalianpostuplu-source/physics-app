@@ -1,0 +1,105 @@
+export type MathNodeType = 'symbol' | 'operator' | 'fraction' | 'root' | 'parens' | 'func';
+
+export interface MathSymbolNode {
+  id: string;
+  type: 'symbol';
+  base: string;
+  sub?: MathNode[];
+  sup?: MathNode[];
+  vector?: boolean;
+  abs?: boolean;
+}
+
+export interface MathOperatorNode {
+  id: string;
+  type: 'operator';
+  value: '+' | '-' | '±' | '·' | '=';
+}
+
+export interface MathFractionNode {
+  id: string;
+  type: 'fraction';
+  num: MathNode[];
+  den: MathNode[];
+}
+
+export interface MathRootNode {
+  id: string;
+  type: 'root';
+  index?: MathNode[];
+  content: MathNode[];
+}
+
+export interface MathParensNode {
+  id: string;
+  type: 'parens';
+  kind: 'round' | 'square' | 'abs';
+  content: MathNode[];
+  sup?: MathNode[];
+}
+
+export interface MathFuncNode {
+  id: string;
+  type: 'func';
+  name: string;
+  arg: MathNode[];
+}
+
+export type MathNode =
+  | MathSymbolNode
+  | MathOperatorNode
+  | MathFractionNode
+  | MathRootNode
+  | MathParensNode
+  | MathFuncNode;
+
+export interface Folder {
+  id: string;
+  parentId: string | null;
+  name: string;
+  icon: string;
+  order: number;
+}
+
+export interface FormulaVariable {
+  tileKey: string;
+  node: MathNode;
+  description: string;
+  unit: string;
+}
+
+export interface Formula {
+  id: string;
+  folderId: string;
+  title: string;
+  lhs: MathNode[];
+  rhsParts: MathNode[][];
+  variables: FormulaVariable[];
+  enabled: boolean;
+  masteryCount: number;
+  totalAttempts: number;
+  correctAttempts: number;
+  notes?: string;
+  pdfRef?: {
+    fileName?: string;
+    page?: number;
+  };
+}
+
+export interface PhysicsSymbol {
+  id: string;
+  tileKey: string;
+  node: MathNode;
+  defaultDescription: string;
+  defaultUnit: string;
+  category: string;
+}
+
+export interface AppSettings {
+  id: 'main';
+  theme: 'light' | 'dark';
+  trainingMode: 'classic' | 'reverse' | 'mixed';
+  requiredCorrectCount: number;
+  repeatInterval: number;
+  showVariableNames: boolean;
+}
