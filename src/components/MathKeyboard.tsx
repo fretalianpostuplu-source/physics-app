@@ -1,0 +1,465 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { MathNode } from '../utils/formulaAst';
+
+interface Props {
+  onInsert: (node: MathNode) => void;
+  onInsertSequence: (nodes: MathNode[]) => void;
+  onMove: (direction: 'left' | 'right' | 'up' | 'down') => void;
+  onBackspace: () => void;
+  onClear: () => void;
+  onDivide?: () => void;
+}
+
+type Tab = 'arithmetic' | 'functions' | 'trig' | 'calculus' | 'abc' | 'greek';
+
+interface PopupState {
+  key: string;
+  items: string[];
+  bottom: number;
+  anchorCenterX: number;
+  left: number;
+}
+
+const base =
+  'rounded-xl border border-[#D8ECEE] bg-white text-[#102A2E] active:bg-[#D8ECEE] dark:border-[#243D42] dark:bg-[#162629] dark:text-[#E6F4F5] dark:active:bg-[#243D42]';
+const lowerGreek = 'αβγδεζηθικλμνξοπρστυφχψω'.split('');
+const upperGreek = 'ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ'.split('');
+
+export function MathKeyboard({
+  onInsert,
+  onInsertSequence,
+  onMove,
+  onBackspace,
+  onClear,
+  onDivide,
+}: Props) {
+  const [tab, setTab] = useState<Tab>('arithmetic');
+  const [shift, setShift] = useState<'off' | 'once' | 'locked'>('off');
+  const [popup, setPopup] = useState<PopupState | null>(null);
+  const [hoveredChoice, setHoveredChoice] = useState<string | null>(null);
+
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const didOpenPopupRef = useRef(false);
+  const popupSelectionRef = useRef(false);
+  const popupKeyRef = useRef<string | null>(null);
+  const popupOpenRef = useRef(false);
+  const insertRef = useRef<(value: string) => void>(() => {});
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const popupRef = useRef<HTMLSpanElement | null>(null);
+
+  const clearHoldTimer = () => {
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    holdTimerRef.current = null;
+  };
+
+  const closePopup = () => {
+    clearHoldTimer();
+    popupKeyRef.current = null;
+    popupOpenRef.current = false;
+    setHoveredChoice(null);
+    setPopup(null);
+  };
+
+  const choosePopupOption = (value: string) => {
+    if (popupSelectionRef.current) return;
+    popupSelectionRef.current = true;
+    didOpenPopupRef.current = false;
+    insertRef.current(value);
+    closePopup();
+  };
+
+  useLayoutEffect(() => {
+    if (!popup || !popupRef.current) return;
+    const containerBox = sectionRef.current?.getBoundingClientRect();
+    const minLeft = (containerBox ? containerBox.left : 0) + 8;
+    const maxRight = (containerBox ? containerBox.right : window.innerWidth) - 8;
+    const popupWidth = popupRef.current.getBoundingClientRect().width;
+    const idealLeft = popup.anchorCenterX - popupWidth / 2;
+    const clampedLeft = Math.max(minLeft, Math.min(idealLeft, maxRight - popupWidth));
+    if (Math.abs(clampedLeft - popup.left) > 0.5) {
+      setPopup((prev) => (prev ? { ...prev, left: clampedLeft } : null));
+    }
+  }, [popup]);
+
+  useEffect(() => {
+    const outside = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      const keyEl = target?.closest<HTMLElement>('[data-popup-key]');
+      if (
+        !target?.closest('[data-popup-container]') &&
+        !(keyEl?.dataset.popupKey === popupKeyRef.current && !popupOpenRef.current)
+      ) {
+        didOpenPopupRef.current = false;
+        closePopup();
+      }
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, []);
+
+  useEffect(() => {
+    const move = (event: PointerEvent) => {
+      if (!popupOpenRef.current) return;
+      const target = document.elementFromPoint(event.clientX, event.clientY);
+      const option = target?.closest<HTMLElement>('[data-popup-choice]');
+      setHoveredChoice(option?.dataset.popupChoice ?? null);
+    };
+
+    const release = (event: PointerEvent) => {
+      clearHoldTimer();
+      if (!didOpenPopupRef.current) return;
+      const target = document.elementFromPoint(event.clientX, event.clientY);
+      const option = target?.closest<HTMLElement>('[data-popup-choice]');
+      if (option?.dataset.popupChoice) {
+        choosePopupOption(option.dataset.popupChoice);
+      } else {
+        didOpenPopupRef.current = false;
+        closePopup();
+      }
+    };
+
+    const cancel = () => {
+      clearHoldTimer();
+      didOpenPopupRef.current = false;
+      closePopup();
+    };
+
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', cancel);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', cancel);
+      clearHoldTimer();
+    };
+  }, []);
+
+  const char = (value: string): MathNode => ({ type: 'char', value });
+  const text = (value: string) => onInsert(char(value));
+
+  const insert = (v: string) => {
+    if (v === '·10ⁿ') {
+      onInsertSequence([char('·'), char('1'), char('0'), { type: 'sup', body: [] }]);
+      return;
+    }
+    if (v === 'log□') {
+      onInsert({ type: 'func', name: 'log', base: [], arg: [] });
+      return;
+    }
+    if (v === '□/□') {
+      onInsert({ type: 'frac', num: [], den: [] });
+      return;
+    }
+    if (v === '÷') {
+      onDivide?.();
+      return;
+    }
+    if (v === '√□' || v === '³√□' || v === 'ⁿ√□') {
+      onInsert({
+        type: 'sqrt',
+        ...(v === '³√□' ? { index: [char('3')] } : v === 'ⁿ√□' ? { index: [] } : {}),
+        body: [],
+      });
+      return;
+    }
+    if (v === '□²' || v === '□ⁿ' || v === '□³' || v === '□⁻¹') {
+      onInsert({
+        type: 'sup',
+        body:
+          v === '□²'
+            ? [char('2')]
+            : v === '□³'
+              ? [char('3')]
+              : v === '□⁻¹'
+                ? [char('−'), char('1')]
+                : [],
+      });
+      return;
+    }
+    if (v === '□ₙ') {
+      onInsert({ type: 'sub', body: [] });
+      return;
+    }
+    if (v === '(□)') {
+      onInsert({ type: 'paren', body: [] });
+      return;
+    }
+    if (v === '|□|') {
+      onInsert({ type: 'abs', body: [] });
+      return;
+    }
+    if (v === '□⃗') {
+      onInsert({ type: 'vec', body: [] });
+      return;
+    }
+    if (['sin', 'cos', 'tg', 'ctg', 'ln', 'lg'].includes(v)) {
+      onInsert({
+        type: 'func',
+        name: v as 'sin' | 'cos' | 'tg' | 'ctg' | 'ln' | 'lg',
+        arg: [],
+      });
+      return;
+    }
+    text(v);
+  };
+
+  insertRef.current = insert;
+
+  const key = (label: string, options: string[] = []) => (
+    <button
+      type="button"
+      key={label}
+      onPointerDown={(e) => {
+        didOpenPopupRef.current = false;
+        clearHoldTimer();
+        if (options.length) {
+          popupSelectionRef.current = false;
+          popupKeyRef.current = label;
+          const box = e.currentTarget.getBoundingClientRect();
+          const containerBox = sectionRef.current?.getBoundingClientRect();
+          const minLeft = (containerBox ? containerBox.left : 0) + 8;
+          const anchorCenterX = box.left + box.width / 2;
+          const bottom = window.innerHeight - box.top + 8;
+
+          holdTimerRef.current = setTimeout(() => {
+            didOpenPopupRef.current = true;
+            popupOpenRef.current = true;
+            setHoveredChoice(null);
+            setPopup({ key: label, items: options, bottom, anchorCenterX, left: minLeft });
+          }, 250);
+        }
+      }}
+      onPointerUp={() => {
+        if (!didOpenPopupRef.current) {
+          clearHoldTimer();
+          popupKeyRef.current = null;
+        }
+      }}
+      onClick={(event) => {
+        if (didOpenPopupRef.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          didOpenPopupRef.current = false;
+          return;
+        }
+        if (/^[A-Za-z]$/.test(label) || /^[\p{Script=Greek}]$/u.test(label)) {
+          insert(label);
+          if (shift === 'once') setShift('off');
+          return;
+        }
+        insert(label);
+      }}
+      data-popup-key={options.length > 0 ? label : undefined}
+      className={`${base} relative flex min-h-10 select-none items-center justify-center px-1 text-sm font-medium ${
+        /^(?:[0-9]|,|=)$/.test(label) ? 'bg-[#E7F1F2] dark:bg-[#243D42]' : ''
+      }`}
+    >
+      {label === '□/□' ? (
+        <svg viewBox="0 0 24 24" className="h-6 w-6" aria-label="Дробь">
+          <rect
+            x="8"
+            y="1"
+            width="8"
+            height="7"
+            rx="1"
+            fill="none"
+            stroke="currentColor"
+            strokeDasharray="2 1.5"
+          />
+          <path d="M3 12h18" stroke="currentColor" strokeWidth="1.5" />
+          <rect
+            x="8"
+            y="16"
+            width="8"
+            height="7"
+            rx="1"
+            fill="none"
+            stroke="currentColor"
+            strokeDasharray="2 1.5"
+          />
+        </svg>
+      ) : (
+        label
+      )}
+      {options.length > 0 && (
+        <i className="absolute bottom-1 right-1 h-1 w-1 rounded-full bg-[#0E7490] dark:bg-[#2DD4BF]" />
+      )}
+      {popup?.key === label && (
+        <span
+          ref={popupRef}
+          data-popup-container
+          style={{
+            position: 'fixed',
+            bottom: popup.bottom,
+            left: popup.left,
+          }}
+          className="z-30 flex w-max max-w-[344px] flex-wrap items-center gap-1 rounded-xl border border-[#D8ECEE] bg-white p-1 shadow-xl dark:border-[#243D42] dark:bg-[#162629]"
+          onClick={(event) => event.stopPropagation()}
+        >
+          {popup.items.map((item) => {
+            const isHovered = hoveredChoice === item;
+            return (
+              <span
+                data-popup-choice={item}
+                key={item}
+                onPointerEnter={() => setHoveredChoice(item)}
+                onPointerDown={(event) => event.stopPropagation()}
+                onPointerUp={(event) => {
+                  event.stopPropagation();
+                  choosePopupOption(item);
+                }}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  choosePopupOption(item);
+                }}
+                className={`min-w-9 rounded-lg px-2.5 py-2 text-center text-sm font-medium transition-all duration-150 ${
+                  isHovered
+                    ? 'scale-105 bg-sky-500 text-white shadow-sm dark:bg-[#0EA5E9] dark:text-white'
+                    : 'text-[#102A2E] hover:bg-sky-500/15 dark:text-[#E6F4F5] dark:hover:bg-sky-400/20'
+                }`}
+              >
+                {item}
+              </span>
+            );
+          })}
+        </span>
+      )}
+    </button>
+  );
+
+  const service = (label: string, action: () => void) => (
+    <button
+      key={label}
+      type="button"
+      onClick={action}
+      className={`${base} flex min-h-9 items-center justify-center text-sm font-semibold`}
+    >
+      {label}
+    </button>
+  );
+
+  const toggleShift = () =>
+    setShift((current) => (current === 'off' ? 'once' : current === 'once' ? 'locked' : 'off'));
+
+  const grid = (items: string[], columns: number) => (
+    <div style={{ gridTemplateColumns: `repeat(${columns},minmax(0,1fr))` }} className="grid gap-1">
+      {items.map((v) => key(v))}
+    </div>
+  );
+
+  const tabs: Tab[] = ['arithmetic', 'functions', 'trig', 'calculus'];
+  const names = ['+ − / × ÷', 'f(x) e / log ln', 'sin cos / tg ctg', 'lim dx / ∫ Σ ∞'];
+  const mathCells = [
+    '(□)', '□ₙ', '7', '8', '9', '÷',
+    '□/□', '√□', '4', '5', '6', '·',
+    '□²', '□⃗', '1', '2', '3', '−',
+    'π', '%', '0', ',', '=', '+',
+  ];
+  const choices: Record<string, string[]> = {
+    '(□)': ['|□|', '[□]'],
+    '□ₙ': ['>', '≥', '<', '≤', '≈', '±'],
+    '√□': ['³√□', 'ⁿ√□'],
+    '·': ['×'],
+    '□²': ['□ⁿ', '□³', '□⁻¹'],
+    '□⃗': ['|□|', 'x', 'y', 't'],
+    'π': ['Δ', 'α', 'ω', 'λ', 'μ', 'ρ', 'φ'],
+    '%': ['°', '∞'],
+  };
+  const func = ['e', 'ln', 'lg', 'log□', 'exp', 'f(x)', '!', '·10ⁿ', '|□|', '≈', '∞', 'const'];
+  const trig = ['rad', 'sin', 'cos', 'tg', 'ctg', '°', 'arcsin', 'arccos', 'arctg', 'arcctg', 'sinh', 'cosh', 'tanh', 'coth'];
+  const calculus = ['d/dx', 'd/d□', '∫□dx', '∫□d□', 'Σ', 'lim', 'dx', 'dy', 'Δ', '∞', "y'", 'aₙ'];
+
+  return (
+    <section
+      ref={sectionRef}
+      className="w-full max-w-[360px] shrink-0 border-t border-[#D8ECEE] bg-[#F5FAFA] p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] dark:border-[#243D42] dark:bg-[#0B1517]"
+    >
+      <div className="mb-2 grid grid-cols-6 gap-1">
+        {service('abc', () => setTab((t) => (t === 'abc' ? 'arithmetic' : 'abc')))}
+        {service('αβγ', () => setTab((t) => (t === 'greek' ? 'arithmetic' : 'greek')))}
+        {service('AC', onClear)}
+        {service('←', () => onMove('left'))}
+        {service('→', () => onMove('right'))}
+        {service('⌫', onBackspace)}
+      </div>
+      <div className="mb-2 grid grid-cols-4 gap-1">
+        {tabs.map((value, i) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => setTab(value)}
+            className={`rounded-full px-1 py-1.5 text-[10px] font-semibold ${
+              tab === value
+                ? 'bg-[#102A2E] text-white dark:bg-[#E6F4F5] dark:text-[#0B1517]'
+                : 'bg-[#E7F1F2] text-[#4F6F75] dark:bg-[#162629] dark:text-[#8FB3B8]'
+            }`}
+          >
+            {names[i]}
+          </button>
+        ))}
+      </div>
+      {tab === 'arithmetic' && (
+        <div className="grid grid-cols-6 gap-1">
+          {mathCells.map((v) => key(v, choices[v] ?? []))}
+        </div>
+      )}
+      {tab === 'functions' && grid(func, 6)}
+      {tab === 'trig' && grid(trig, 5)}
+      {tab === 'calculus' && grid(calculus, 5)}
+      {tab === 'abc' && (
+        <div className="space-y-1">
+          <div className="grid grid-cols-10 gap-1">
+            {'qwertyuiop'.split('').map((v) => key(shift !== 'off' ? v.toUpperCase() : v))}
+          </div>
+          <div className="mx-auto grid w-[90%] grid-cols-9 gap-1">
+            {'asdfghjkl'.split('').map((v) => key(shift !== 'off' ? v.toUpperCase() : v))}
+          </div>
+          <div className="mx-auto grid w-[80%] grid-cols-8 gap-1">
+            <button
+              type="button"
+              onClick={toggleShift}
+              className={`${base} relative flex min-h-10 items-center justify-center px-1 text-sm font-medium ${
+                shift === 'locked'
+                  ? 'bg-[#B8E5E8] ring-2 ring-[#0E7490] dark:bg-[#164B50]'
+                  : shift === 'once'
+                    ? 'bg-[#D8ECEE] dark:bg-[#243D42]'
+                    : ''
+              }`}
+            >
+              ⇧{shift === 'locked' && <i className="absolute bottom-1 h-0.5 w-3 rounded bg-current" />}
+            </button>
+            {'zxcvbnm'.split('').map((v) => key(shift !== 'off' ? v.toUpperCase() : v))}
+          </div>
+        </div>
+      )}
+      {tab === 'greek' && (
+        <div className="space-y-1">
+          {[0, 1, 2].map((row) => (
+            <div
+              key={row}
+              className={`mx-auto grid gap-1 ${row === 2 ? 'w-[90%] grid-cols-9' : 'w-[80%] grid-cols-8'}`}
+            >
+              {row === 2 && (
+                <button
+                  type="button"
+                  onClick={toggleShift}
+                  className={`${base} relative flex min-h-10 items-center justify-center px-1 text-sm font-medium ${
+                    shift === 'locked'
+                      ? 'bg-[#B8E5E8] ring-2 ring-[#0E7490] dark:bg-[#164B50]'
+                      : shift === 'once'
+                        ? 'bg-[#D8ECEE] dark:bg-[#243D42]'
+                        : ''
+                  }`}
+                >
+                  ⇧{shift === 'locked' && <i className="absolute bottom-1 h-0.5 w-3 rounded bg-current" />}
+                </button>
+              )}
+              {(shift !== 'off' ? upperGreek : lowerGreek).slice(row * 8, row * 8 + 8).map((v) => key(v))}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

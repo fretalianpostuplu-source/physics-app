@@ -42,6 +42,7 @@ export interface MathFuncNode {
   id: string;
   type: 'func';
   name: string;
+  base?: MathNode[];
   arg: MathNode[];
 }
 

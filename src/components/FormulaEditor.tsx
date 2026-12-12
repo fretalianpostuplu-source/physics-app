@@ -1,0 +1,661 @@
+import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Plus, Trash2, X } from 'lucide-react';
+import { db } from '../db/database';
+import { Formula, FormulaVariable, Folder } from '../types/models';
+import { MathRenderer, UnitRenderer } from './MathRenderer';
+import { MathKeyboard } from './MathKeyboard';
+import { UnitEditorSheet } from './UnitEditorSheet';
+import {
+  backspaceAt,
+  deserializeAst,
+  extractSymbols,
+  fromMathNodes,
+  getSlot,
+  hasEmptySlot,
+  insertAt,
+  moveCursor,
+  normalizeSymbolKey,
+  splitEquation as splitVisualEquation,
+  toMathNodes,
+  type Cursor,
+  type MathNode as VisualNode,
+  type Slot,
+} from '../utils/formulaAst';
+
+interface FormulaEditorProps {
+  formula?: Formula;
+  defaultFolderId: string | null;
+  onCancel: () => void;
+  onSaved: () => void;
+}
+
+const makeId = () => `n_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+const inputClass =
+  'w-full rounded-xl border border-[#D8ECEE] dark:border-[#243D42] bg-[#EDF6F7] dark:bg-[#0E1A1C] px-3 py-2.5 text-sm text-[#102A2E] dark:text-[#E6F4F5] placeholder:text-[#4F6F75] dark:placeholder:text-[#8FB3B8] focus:outline-none focus:ring-2 focus:ring-[#0E7490] dark:focus:ring-[#14B8A6]';
+const cardClass =
+  'rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] bg-white dark:bg-[#162629] p-4 shadow-sm';
+type EditorVariable = FormulaVariable & { isAuto?: boolean };
+
+function flattenFolders(folders: Folder[]) {
+  const result: Array<{ folder: Folder; label: string }> = [];
+  const walk = (parentId: string | null, depth: number, ancestors: string[]) => {
+    folders
+      .filter((folder) => folder.parentId === parentId)
+      .forEach((folder) => {
+        result.push({
+          folder,
+          label: `${' '.repeat(depth)}${depth ? '↳ ' : ''}${[...ancestors, folder.name].join(' / ')}`,
+        });
+        walk(folder.id, depth + 1, [...ancestors, folder.name]);
+      });
+  };
+  walk(null, 0, []);
+  return result;
+}
+
+export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: FormulaEditorProps) {
+  const [ast, setAst] = useState<Slot>(() =>
+    formula
+      ? [
+          ...fromMathNodes(formula.lhs),
+          { type: 'char', value: '=' },
+          ...formula.rhsParts.flatMap((part, i) =>
+            i ? [{ type: 'char', value: '=' } as VisualNode, ...fromMathNodes(part)] : fromMathNodes(part),
+          ),
+        ]
+      : [],
+  );
+  const [cursor, setCursor] = useState<Cursor>({ path: [], index: 0 });
+  const [tab, setTab] = useState<'formula' | 'description'>('formula');
+  const [title, setTitle] = useState(formula?.title ?? '');
+  const [folderId, setFolderId] = useState(formula?.folderId ?? defaultFolderId ?? '');
+  const [variables, setVariables] = useState<EditorVariable[]>(formula?.variables ?? []);
+  const [folders, setFolders] = useState<Array<{ folder: Folder; label: string }>>([]);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [unitEditor, setUnitEditor] = useState<number | null>(null);
+  const removed = useRef(new Set<string>());
+  const active = useRef(tab);
+  active.current = tab;
+
+  useEffect(() => {
+    db.folders
+      .orderBy('order')
+      .toArray()
+      .then((items) => setFolders(flattenFolders(items)));
+  }, []);
+
+  useEffect(() => {
+    if (tab !== 'description') return;
+    const extracted = extractSymbols(ast);
+    const currentKeys = new Set(extracted.map((item) => item.tileKey));
+    const retained = variables.filter((variable) => !variable.isAuto || currentKeys.has(variable.tileKey));
+    if (retained.length !== variables.length) setVariables(retained);
+    const existing = new Set(retained.map((v) => v.tileKey));
+    const additions = extracted.filter(
+      (item) => !existing.has(item.tileKey) && !removed.current.has(item.tileKey),
+    );
+    if (!additions.length) return;
+    void db.symbols.toArray().then((symbols) =>
+      setVariables((current) => {
+        const keys = new Set(current.map((v) => v.tileKey));
+        return [
+          ...current,
+          ...additions
+            .filter((a) => !keys.has(a.tileKey))
+            .map((a) => {
+              const exactSaved = symbols.find((s) => s.tileKey === a.tileKey);
+              const baseKey = normalizeSymbolKey(a.tileKey);
+              const fallbackSaved =
+                !exactSaved && baseKey
+                  ? symbols.find((s) => normalizeSymbolKey(s.tileKey) === baseKey)
+                  : undefined;
+              const matched = exactSaved ?? fallbackSaved;
+              return {
+                tileKey: a.tileKey,
+                node: exactSaved?.node ?? a.node,
+                description: matched?.defaultDescription ?? '',
+                unit: matched?.defaultUnit ?? '',
+                isAuto: true,
+              };
+            }),
+        ];
+      }),
+    );
+  }, [tab, ast, variables]);
+
+  const clone = (value: Slot): Slot => JSON.parse(JSON.stringify(value)) as Slot;
+  const insert = (node: VisualNode) =>
+    setAst((prev) => {
+      const next = clone(prev);
+      setCursor(insertAt(next, cursor, node));
+      return next;
+    });
+  const insertSequence = (nodes: VisualNode[]) =>
+    setAst((prev) => {
+      const next = clone(prev);
+      let nextCursor = cursor;
+      for (const node of nodes) nextCursor = insertAt(next, nextCursor, node);
+      setCursor(nextCursor);
+      return next;
+    });
+  const insertDivision = () =>
+    setAst((prev) => {
+      const next = clone(prev);
+      const slot = getSlot(next, cursor.path);
+      const index = cursor.index;
+      const previous = index > 0 ? slot[index - 1] : undefined;
+      const fraction: VisualNode = { type: 'frac', num: previous ? [previous] : [], den: [] };
+      if (previous) slot.splice(index - 1, 1, fraction);
+      else slot.splice(index, 0, fraction);
+      setCursor({ path: [...cursor.path, `${previous ? index - 1 : index}:den`], index: 0 });
+      return next;
+    });
+  const move = (direction: 'left' | 'right' | 'up' | 'down') =>
+    setCursor((c) => moveCursor(ast, c, direction));
+  const erase = () =>
+    setAst((prev) => {
+      const next = clone(prev);
+      setCursor(backspaceAt(next, cursor));
+      return next;
+    });
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (active.current !== 'formula') return;
+      if (
+        event.key === 'ArrowLeft' ||
+        event.key === 'ArrowRight' ||
+        event.key === 'ArrowUp' ||
+        event.key === 'ArrowDown'
+      ) {
+        event.preventDefault();
+        move(event.key.slice(5).toLowerCase() as 'left' | 'right' | 'up' | 'down');
+      } else if (event.key === 'Backspace') {
+        event.preventDefault();
+        erase();
+      } else if (event.key.length === 1) {
+        event.preventDefault();
+        insert({ type: 'char', value: event.key === '-' ? '−' : event.key });
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  });
+
+  const activePath = (path: string[]) => path.join('/') === cursor.path.join('/');
+  const caret = (path: string[], index: number, compact = false) =>
+    activePath(path) && cursor.index === index ? (
+      <span
+        className={`mx-[1px] inline-block w-[2px] animate-pulse rounded bg-[#0E6B74] align-middle dark:bg-[#2DD4BF] ${
+          compact ? 'h-3.5' : 'h-7'
+        }`}
+      />
+    ) : null;
+
+  const renderSlot = (slot: Slot, path: string[], compact = false): ReactNode => {
+    const child = (nodes: Slot, p: string[], small = compact) => renderSlot(nodes, p, small);
+    const empty =
+      slot.length === 0 ? (
+        <span
+          onClick={(e) => {
+            e.stopPropagation();
+            setCursor({ path, index: 0 });
+          }}
+          className={`inline-block ${
+            compact ? 'h-3.5 w-3.5 min-w-0 border' : 'h-7 min-w-7 border-2'
+          } border-dashed align-middle ${
+            activePath(path) ? 'border-[#0E7490] bg-[#0E7490]/10 dark:border-[#2DD4BF]' : 'border-[#8FB3B8]'
+          } rounded-sm`}
+        />
+      ) : null;
+
+    return (
+      <span
+        className={`inline-flex items-center ${activePath(path) ? 'rounded bg-[#0E7490]/5 dark:bg-[#14B8A6]/10' : ''}`}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setCursor({ path, index: slot.length });
+        }}
+      >
+        {empty}
+        {slot.map((n, i) => {
+          const basePath = [...path, `${i}:body`];
+          const target = () => setCursor({ path, index: i });
+          let view: ReactNode;
+          switch (n.type) {
+            case 'char': {
+              const isOp = ['=', '+', '−', '-', '·', '±'].includes(n.value);
+              const isWord = n.value.length > 1;
+              view = (
+                <span
+                  onClick={target}
+                  className={`cursor-text ${isOp ? 'px-1' : isWord ? 'px-1' : 'px-0'}`}
+                >
+                  {n.value}
+                </span>
+              );
+              break;
+            }
+            case 'frac':
+              view = (
+                <span onClick={target} className="mx-1 inline-flex flex-col items-center align-middle">
+                  <span
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCursor({ path: [...path, `${i}:num`], index: n.num.length });
+                    }}
+                    className="min-w-7 border-b-2 border-current px-1 text-center"
+                  >
+                    {child(n.num, [...path, `${i}:num`])}
+                  </span>
+                  <span
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCursor({ path: [...path, `${i}:den`], index: n.den.length });
+                    }}
+                    className="min-w-7 px-1 text-center"
+                  >
+                    {child(n.den, [...path, `${i}:den`])}
+                  </span>
+                </span>
+              );
+              break;
+            case 'sqrt': {
+              const bodyPath = [...path, `${i}:body`];
+              const indexPath = [...path, `${i}:index`];
+              view = (
+                <span onClick={target} className="relative inline-flex items-stretch align-middle">
+                  <svg
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M1 55 H12 L25 95 L42 5 H99"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="3"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  </svg>
+                  {n.index !== undefined && (
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCursor({ path: indexPath, index: n.index!.length });
+                      }}
+                      className="z-10 -ml-1 self-start -translate-y-2 text-[0.65em] leading-none"
+                    >
+                      {child(n.index, indexPath, true)}
+                    </span>
+                  )}
+                  <span className="relative z-10 ml-[0.55em] min-w-7 border-t-2 border-transparent px-1 pt-1">
+                    {child(n.body, bodyPath)}
+                  </span>
+                </span>
+              );
+              break;
+            }
+            case 'sup':
+            case 'sub':
+              view = (
+                <span
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCursor({ path: basePath, index: n.body.length });
+                  }}
+                  className={`inline-block text-[0.65em] leading-none ${
+                    n.type === 'sup' ? 'align-super -translate-y-1.5' : 'translate-y-[0.28em]'
+                  }`}
+                >
+                  {child(n.body, basePath, true)}
+                </span>
+              );
+              break;
+            case 'vec':
+              view = (
+                <span onClick={target} className="relative inline-flex px-1">
+                  <span className="absolute -top-2 left-1/2 -translate-x-1/2 text-xs">→</span>
+                  {child(n.body, basePath)}
+                </span>
+              );
+              break;
+            case 'abs':
+              view = (
+                <span onClick={target} className="inline-flex items-center">
+                  <span>|</span>
+                  {child(n.body, basePath)}
+                  <span>|</span>
+                </span>
+              );
+              break;
+            case 'paren':
+              view = (
+                <span onClick={target} className="inline-flex items-center">
+                  <span>(</span>
+                  {child(n.body, basePath)}
+                  <span>)</span>
+                </span>
+              );
+              break;
+            case 'func': {
+              const funcBasePath = [...path, `${i}:base`];
+              const funcArgPath = [...path, `${i}:arg`];
+              view = (
+                <span onClick={target} className="inline-flex items-center font-sans not-italic">
+                  <span>{n.name}</span>
+                  {n.base !== undefined && (
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCursor({ path: funcBasePath, index: n.base!.length });
+                      }}
+                      className="inline-block translate-y-[0.28em] text-[0.65em] leading-none"
+                    >
+                      {child(n.base, funcBasePath, true)}
+                    </span>
+                  )}
+                  <span className="ml-0.5">(</span>
+                  <span
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCursor({ path: funcArgPath, index: n.arg.length });
+                    }}
+                    className="inline-flex items-center"
+                  >
+                    {child(n.arg, funcArgPath)}
+                  </span>
+                  <span>)</span>
+                </span>
+              );
+              break;
+            }
+          }
+          return (
+            <Fragment key={i}>
+              {caret(path, i, compact)}
+              {view}
+            </Fragment>
+          );
+        })}
+        {caret(path, slot.length, compact)}
+      </span>
+    );
+  };
+
+  const save = async (event?: FormEvent) => {
+    event?.preventDefault();
+    setError('');
+    if (!title.trim()) {
+      setError('Введите название формулы.');
+      setTab('description');
+      return;
+    }
+    if (!folderId || !folders.some((f) => f.folder.id === folderId)) {
+      setError('Выберите раздел.');
+      setTab('description');
+      return;
+    }
+    const parts = splitVisualEquation(ast);
+    if (parts.length < 2 || parts.some((p) => !p.length)) {
+      setError('Добавьте знак равенства и обе части формулы.');
+      setTab('formula');
+      return;
+    }
+    if (hasEmptySlot(ast)) {
+      setError('Заполните пустые слоты формулы.');
+      setTab('formula');
+      return;
+    }
+    if (variables.some((v) => !v.tileKey.trim() || !v.description.trim())) {
+      setError('Заполните символ и описание величин.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const storedParts = parts.map(toMathNodes);
+      const values = variables.map((v) => ({
+        tileKey: v.tileKey.trim(),
+        node: v.node,
+        description: v.description.trim(),
+        unit: v.unit.trim(),
+      }));
+      await db.transaction('rw', db.formulas, db.symbols, async () => {
+        for (const v of values) {
+          const existing = await db.symbols.where('tileKey').equals(v.tileKey).first();
+          const data = {
+            tileKey: v.tileKey,
+            node: v.node,
+            defaultDescription: v.description,
+            defaultUnit: v.unit,
+            category: folders.find((f) => f.folder.id === folderId)?.folder.name ?? '',
+          };
+          if (existing) await db.symbols.where('id').equals(existing.id).modify(data);
+          else await db.symbols.add({ id: makeId(), ...data });
+        }
+        if (formula) {
+          await db.formulas
+            .where('id')
+            .equals(formula.id)
+            .modify((current) => {
+              current.folderId = folderId;
+              current.title = title.trim();
+              current.lhs = storedParts[0];
+              current.rhsParts = storedParts.slice(1);
+              current.variables = values;
+            });
+        } else {
+          await db.formulas.add({
+            id: `formula_${Date.now()}`,
+            folderId,
+            title: title.trim(),
+            lhs: storedParts[0],
+            rhsParts: storedParts.slice(1),
+            variables: values,
+            enabled: true,
+            masteryCount: 0,
+            totalAttempts: 0,
+            correctAttempts: 0,
+          });
+        }
+      });
+      onSaved();
+    } catch (cause) {
+      setError(cause instanceof Error ? `Не удалось сохранить: ${cause.message}` : 'Не удалось сохранить формулу.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const addVariable = () =>
+    setVariables((current) => [
+      ...current,
+      { tileKey: 'x', node: { id: makeId(), type: 'symbol', base: 'x' }, description: '', unit: '', isAuto: false },
+    ]);
+  const patchVariable = (index: number, patch: Partial<FormulaVariable>) =>
+    setVariables((current) => current.map((v, i) => (i === index ? { ...v, ...patch } : v)));
+  const patchSymbol = (index: number, value: string) =>
+    setVariables((current) =>
+      current.map((v, i) => {
+        if (i !== index) return v;
+        try {
+          const parsed = toMathNodes(deserializeAst(value));
+          return { ...v, tileKey: value, node: parsed[0] ?? v.node };
+        } catch {
+          return { ...v, tileKey: value };
+        }
+      }),
+    );
+
+  return (
+    <section className="fixed inset-0 z-[100] mx-auto flex h-dvh w-full max-w-[360px] flex-col overflow-hidden bg-[#EDF6F7] text-[#102A2E] dark:bg-[#0E1A1C] dark:text-[#E6F4F5]">
+      <header className="shrink-0 border-b border-[#D8ECEE] bg-white px-3 py-2 dark:border-[#243D42] dark:bg-[#0B1517]">
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={onCancel} aria-label="Закрыть" className="rounded-lg p-2">
+            <X size={20} />
+          </button>
+          <h1 className="flex-1 whitespace-nowrap text-base font-bold">
+            {formula ? 'Редактировать формулу' : 'Новая формула'}
+          </h1>
+        </div>
+        <div className="mt-2 grid grid-cols-2 rounded-xl bg-[#EDF6F7] p-1 dark:bg-[#162629]">
+          {(['formula', 'description'] as const).map((value, i) => (
+            <button
+              type="button"
+              key={value}
+              onClick={() => setTab(value)}
+              className={`rounded-lg py-1.5 text-sm font-semibold ${
+                tab === value ? 'bg-white shadow-sm dark:bg-[#243D42]' : ''
+              }`}
+            >
+              {i ? 'Описание' : 'Формула'}
+            </button>
+          ))}
+        </div>
+      </header>
+      {tab === 'formula' ? (
+        <>
+          <main className="min-h-0 flex-1 overflow-y-auto p-3">
+            <div className="relative flex min-h-40 items-center justify-center overflow-auto rounded-2xl border border-[#D8ECEE] bg-white px-5 py-8 text-2xl text-black shadow-sm dark:border-[#243D42] dark:bg-[#162629] dark:text-white">
+              {renderSlot(ast, [])}
+            </div>
+          </main>
+          <MathKeyboard
+            onInsert={insert}
+            onInsertSequence={insertSequence}
+            onMove={move}
+            onBackspace={erase}
+            onClear={() => {
+              setAst([]);
+              setCursor({ path: [], index: 0 });
+            }}
+            onDivide={insertDivision}
+          />
+        </>
+      ) : (
+        <>
+          <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-6">
+            <div className="space-y-4">
+              <section className={`${cardClass} space-y-3`}>
+                <label className="block space-y-1.5">
+                  <span className="text-sm font-semibold">Название формулы</span>
+                  <input
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    className={inputClass}
+                    placeholder="Например, энергия фотона"
+                  />
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="text-sm font-semibold">Раздел</span>
+                  <select value={folderId} onChange={(e) => setFolderId(e.target.value)} className={inputClass}>
+                    <option value="">Выберите раздел</option>
+                    {folders.map((f) => (
+                      <option key={f.folder.id} value={f.folder.id}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </section>
+              <section className={`${cardClass} space-y-3`}>
+                <div className="flex items-center justify-between">
+                  <h2 className="font-semibold">Величины</h2>
+                  <button
+                    type="button"
+                    aria-label="Добавить величину"
+                    onClick={addVariable}
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-[#0E7490] text-white shadow-sm"
+                  >
+                    <Plus size={18} />
+                  </button>
+                </div>
+                {variables.map((v, i) => (
+                  <div
+                    key={`${v.tileKey}-${i}`}
+                    className="space-y-2 rounded-xl border border-[#D8ECEE] bg-[#EDF6F7]/60 p-3 dark:border-[#243D42] dark:bg-[#0E1A1C]/60"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <MathRenderer nodes={[v.node]} className="text-black dark:text-white" />
+                        {!v.isAuto && (
+                          <input
+                            aria-label="Обозначение величины"
+                            value={v.tileKey}
+                            onChange={(e) => patchSymbol(i, e.target.value)}
+                            className={`${inputClass} min-w-0 flex-1`}
+                          />
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Удалить величину"
+                        onClick={() => {
+                          removed.current.add(v.tileKey);
+                          setVariables((items) => items.filter((_, index) => index !== i));
+                        }}
+                        className="rounded-lg bg-red-50 p-2 text-red-600 dark:bg-red-950/30 dark:text-red-300"
+                      >
+                        <Trash2 size={17} />
+                      </button>
+                    </div>
+                    <input
+                      aria-label="Описание величины"
+                      value={v.description}
+                      onChange={(e) => patchVariable(i, { description: e.target.value })}
+                      placeholder="Описание величины"
+                      className={inputClass}
+                    />
+                    <button
+                      type="button"
+                      aria-label="Единица измерения"
+                      onClick={() => setUnitEditor(i)}
+                      className="flex min-h-11 w-full items-center justify-center rounded-xl border border-[#D8ECEE] bg-white px-3 py-2 dark:border-[#243D42] dark:bg-[#0E1A1C]"
+                    >
+                      {v.unit ? (
+                        <UnitRenderer unit={v.unit} />
+                      ) : (
+                        <span className="text-sm text-[#8FA9AD]">Единица измерения</span>
+                      )}
+                    </button>
+                  </div>
+                ))}
+              </section>
+              {error && (
+                <p
+                  role="alert"
+                  className="rounded-xl bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950/30 dark:text-red-300"
+                >
+                  {error}
+                </p>
+              )}
+            </div>
+          </main>
+          <footer className="shrink-0 border-t border-[#D8ECEE] bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-[#243D42] dark:bg-[#0B1517]">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void save()}
+              className="w-full rounded-xl bg-[#0E6B74] px-3 py-3 text-sm font-semibold text-white dark:bg-[#14B8A6] dark:text-[#0B1517]"
+            >
+              Сохранить
+            </button>
+          </footer>
+        </>
+      )}
+      {unitEditor !== null && (
+        <UnitEditorSheet
+          unit={variables[unitEditor]?.unit ?? ''}
+          onClose={() => setUnitEditor(null)}
+          onDone={(unit) => {
+            patchVariable(unitEditor, { unit });
+            setUnitEditor(null);
+          }}
+        />
+      )}
+    </section>
+  );
+}

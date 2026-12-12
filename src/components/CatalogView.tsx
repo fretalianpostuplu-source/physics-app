@@ -19,9 +19,10 @@ interface CatalogViewProps {
   selectedFolderId: string | null;
   onSelectFolder: (folderId: string | null) => void;
   openNewFolderSignal: number;
+  onEditFormula: (formula: Formula) => void;
 }
 
-export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSelectFolder, openNewFolderSignal }: CatalogViewProps) {
+export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSelectFolder, openNewFolderSignal, onEditFormula }: CatalogViewProps) {
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
   const [expandedFormulas, setExpandedFormulas] = useState<Record<string, boolean>>({});
 
@@ -31,8 +32,6 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
   const [editingFolder, setEditingFolder] = useState<FolderModel | null>(null);
   const [editFolderName, setEditFolderName] = useState('');
 
-  const [editingFormula, setEditingFormula] = useState<Formula | null>(null);
-  const [editFormulaTitle, setEditFormulaTitle] = useState('');
 
   const folders = useLiveQuery(() => db.folders.orderBy('order').toArray(), []) ?? [];
   const formulas = useLiveQuery(() => db.formulas.toArray(), []) ?? [];
@@ -159,17 +158,6 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
     setEditFolderName('');
   };
 
-  const handleUpdateFormula = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingFormula || !editFormulaTitle.trim()) return;
-    const nextTitle = editFormulaTitle.trim();
-    await db.formulas.where('id').equals(editingFormula.id).modify(f => {
-      f.title = nextTitle;
-    });
-    setEditingFormula(null);
-    setEditFormulaTitle('');
-  };
-
   const handleDeleteFormula = async (formulaId: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!confirm('Удалить эту формулу?')) return;
@@ -188,7 +176,7 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
             <h4 className={`min-w-0 break-words leading-snug font-semibold text-sm sm:text-base ${formula.enabled ? '' : 'line-through'}`}>{formula.title}</h4>
           </div>
           {isEditMode && <div className="flex shrink-0">
-            <button onClick={() => { setEditingFormula(formula); setEditFormulaTitle(formula.title); }} className="p-1.5 rounded-lg text-[#0E7490]" aria-label="Переименовать формулу"><Pencil className="w-4 h-4" /></button>
+            <button onClick={() => onEditFormula(formula)} className="p-1.5 rounded-lg text-[#0E7490] dark:text-[#14B8A6]" aria-label="Редактировать формулу"><Pencil className="w-4 h-4" /></button>
             <button onClick={e => handleDeleteFormula(formula.id, e)} className="p-1.5 rounded-lg text-red-500" aria-label="Удалить формулу"><Trash2 className="w-4 h-4" /></button>
           </div>}
         </div>
@@ -375,40 +363,6 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
         </div>
       )}
 
-      {editingFormula && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white dark:bg-[#162629] p-6 rounded-2xl w-full max-w-sm space-y-4 border border-[#D8ECEE] dark:border-[#243D42] shadow-2xl">
-            <h3 className="text-lg font-bold">Переименовать формулу</h3>
-            <form onSubmit={handleUpdateFormula} className="space-y-4">
-              <input
-                type="text"
-                value={editFormulaTitle}
-                onChange={e => setEditFormulaTitle(e.target.value)}
-                autoFocus
-                className="w-full px-3 py-2 rounded-xl border border-[#D8ECEE] dark:border-[#243D42] bg-[#EDF6F7] dark:bg-[#0E1A1C] text-sm focus:outline-none focus:ring-2 focus:ring-[#0E7490]"
-              />
-              <div className="flex justify-end space-x-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingFormula(null);
-                    setEditFormulaTitle('');
-                  }}
-                  className="px-4 py-2 rounded-xl text-sm text-[#4F6F75] dark:text-[#8FB3B8]"
-                >
-                  Отмена
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl text-sm bg-[#0E7490] text-white font-medium"
-                >
-                  Сохранить
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

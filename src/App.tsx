@@ -3,6 +3,8 @@ import { BookOpen, Play, BarChart2, Settings as SettingsIcon, FolderPlus, Plus, 
 import { db, initializeDatabase } from './db/database';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { CatalogView } from './components/CatalogView';
+import { FormulaEditor } from './components/FormulaEditor';
+import { Formula } from './types/models';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<'formulas' | 'train' | 'stats' | 'settings'>('formulas');
@@ -10,6 +12,7 @@ export function App() {
   const [isCatalogEditMode, setIsCatalogEditMode] = useState(false);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [newFolderSignal, setNewFolderSignal] = useState(0);
+  const [formulaEditor, setFormulaEditor] = useState<{ formula?: Formula; folderId: string | null } | null>(null);
 
   useEffect(() => {
     initializeDatabase().then(() => {
@@ -87,6 +90,7 @@ export function App() {
             selectedFolderId={selectedFolderId}
             onSelectFolder={setSelectedFolderId}
             openNewFolderSignal={newFolderSignal}
+            onEditFormula={formula => setFormulaEditor({ formula, folderId: formula.folderId })}
           />
         )}
 
@@ -120,6 +124,8 @@ export function App() {
           </div>
         )}
       </main>
+
+      {formulaEditor && <FormulaEditor formula={formulaEditor.formula} defaultFolderId={formulaEditor.folderId} onCancel={() => setFormulaEditor(null)} onSaved={() => setFormulaEditor(null)} />}
 
       <nav className="shrink-0 z-50 bg-white dark:bg-[#0B1517] border-t border-[#D8ECEE] dark:border-[#243D42] px-4 py-2 shadow-lg min-h-[64px] flex items-center">
         <div className="w-full max-w-md mx-auto">
@@ -167,7 +173,7 @@ export function App() {
             <span>Папка</span>
           </button>
           <button
-            onClick={() => alert('Редактор формул будет доступен на Шаге 3')}
+            onClick={() => setFormulaEditor({ folderId: selectedFolderId })}
             className="flex-1 min-w-0 bg-[#0E7490] hover:bg-[#0891B2] text-white px-2 py-2 rounded-xl text-xs font-medium flex items-center justify-center gap-1 whitespace-nowrap"
           >
             <Plus className="w-4 h-4 shrink-0" />
