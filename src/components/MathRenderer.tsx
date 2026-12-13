@@ -90,49 +90,39 @@ function renderNode(node: MathNode): React.ReactNode {
 
       const renderSub = () =>
         node.sub ? (
-          <sub
-            className="text-[0.68em] leading-none not-italic font-sans font-normal ml-[0.04em]"
-            style={{ verticalAlign: '-0.22em' }}
-          >
+          <span className="inline-block self-end -mb-1 text-[0.72em] leading-none not-italic font-sans font-normal ml-[0.04em]">
             {node.sub.map(n => renderNode(n))}
-          </sub>
+          </span>
         ) : null;
 
       const renderSup = () =>
         node.sup ? (
-          <sup
-            className="text-[0.68em] leading-none not-italic font-sans font-normal ml-[0.04em]"
-            style={{ verticalAlign: '0.42em' }}
-          >
+          <span className="inline-block self-start -mt-1.5 text-[0.72em] leading-none not-italic font-sans font-normal ml-[0.04em]">
             {node.sup.map(n => renderNode(n))}
-          </sup>
+          </span>
         ) : null;
 
       return (
-        <span key={node.id} className="inline-block whitespace-nowrap leading-[1.2]">
+        <span key={node.id} className="inline-flex items-center align-middle">
           {node.abs ? (
-            <>
-              <span className="inline-flex items-baseline whitespace-nowrap">
-                <span className="font-sans not-italic font-normal mr-[0.04em]">
-                  |
-                </span>
-                <span className="inline-block whitespace-nowrap">
+            <span className="inline-flex items-stretch mx-0.5">
+              <span aria-hidden="true" className="w-[1.5px] shrink-0 self-stretch bg-current" />
+              <span className="inline-flex items-center px-1">
+                <span className="inline-block">
                   {baseEl}
                   {renderSub()}
                 </span>
-                <span className="font-sans not-italic font-normal ml-[0.04em]">
-                  |
-                </span>
               </span>
+              <span aria-hidden="true" className="w-[1.5px] shrink-0 self-stretch bg-current" />
               {renderSup()}
-            </>
+            </span>
           ) : (
-            <>
+            <span className="inline-flex items-center">
               {baseEl}
               {node.sub && node.sup ? (
-                <span className="inline-flex flex-col justify-center align-middle text-[0.64em] leading-[1.05] not-italic font-sans font-normal ml-[0.04em]">
-                  <span>{node.sup.map(n => renderNode(n))}</span>
-                  <span>{node.sub.map(n => renderNode(n))}</span>
+                <span className="inline-flex flex-col justify-center align-middle text-[0.72em] leading-[1.05] not-italic font-sans font-normal ml-[0.04em]">
+                  <span className="self-start -mt-1.5">{node.sup.map(n => renderNode(n))}</span>
+                  <span className="self-end -mb-1">{node.sub.map(n => renderNode(n))}</span>
                 </span>
               ) : (
                 <>
@@ -140,7 +130,7 @@ function renderNode(node: MathNode): React.ReactNode {
                   {renderSup()}
                 </>
               )}
-            </>
+            </span>
           )}
         </span>
       );
@@ -175,47 +165,65 @@ function renderNode(node: MathNode): React.ReactNode {
 
     case 'root': {
       return (
-        <span key={node.id} className="inline-flex items-stretch ml-0.5 mr-0.5 align-middle whitespace-nowrap">
+        <span key={node.id} className="inline-flex items-center ml-0.5 mr-0.5 align-middle whitespace-nowrap">
           {node.index && (
             <span className="z-10 self-start -translate-y-1 text-[0.65em] leading-none not-italic font-sans mr-[-4px]">
               {node.index.length ? node.index.map(n => renderNode(n)) : <span className="inline-block h-3 w-3 rounded-sm border border-dashed border-current" />}
             </span>
           )}
-          <svg
-            viewBox="0 0 14 40"
-            preserveAspectRatio="none"
-            className="w-3 shrink-0 self-stretch overflow-visible text-current"
-            aria-hidden="true"
-          >
-            <path
-              d="M 1 24 L 4 24 L 7 38 L 14 1"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              vectorEffect="non-scaling-stroke"
-            />
-          </svg>
-          <span className="inline-flex items-center border-t-[1.5px] border-current pt-0.5 pl-0.5 pr-1">
-            {node.content.map(n => renderNode(n))}
+          <span className="inline-flex items-stretch">
+            <svg
+              viewBox="0 0 14 40"
+              preserveAspectRatio="none"
+              className="relative z-10 w-3 shrink-0 self-stretch mt-[0.75px] overflow-visible pointer-events-none"
+              aria-hidden="true"
+            >
+              <path
+                d="M 1 24 L 4 24 L 7 38 L 13 0 L 16 0"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+            <span className="inline-flex items-center border-t-[1.5px] border-current mt-0 pt-0.5 pl-0.5 pr-1">
+              {node.content.map(n => renderNode(n))}
+            </span>
           </span>
         </span>
       );
     }
 
     case 'parens': {
-      const leftChar = node.kind === 'abs' ? '|' : node.kind === 'square' ? '[' : '(';
-      const rightChar = node.kind === 'abs' ? '|' : node.kind === 'square' ? ']' : ')';
+      const isSquare = node.kind === 'square';
+      const isAbs = node.kind === 'abs';
       return (
-        <span key={node.id} className="inline-flex items-center align-middle mx-0.5 whitespace-nowrap">
-          <span className="font-sans not-italic">{leftChar}</span>
-          <span className="inline-flex items-center">{node.content.map(n => renderNode(n))}</span>
-          <span className="font-sans not-italic">{rightChar}</span>
+        <span key={node.id} className="inline-flex items-center align-middle mx-0.5">
+          <span className="inline-flex items-stretch">
+            {isAbs ? (
+              <span aria-hidden="true" className="w-[1.5px] shrink-0 self-stretch bg-current" />
+            ) : isSquare ? (
+              <span aria-hidden="true" className="w-1.5 shrink-0 self-stretch border-y-[1.5px] border-l-[1.5px] border-current" />
+            ) : (
+              <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="w-2 shrink-0 self-stretch" aria-hidden="true"><path d="M 8.5 1 Q 1.5 20 8.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
+            )}
+            <span className={`inline-flex items-center ${isAbs ? 'px-1' : 'px-0.5'}`}>
+              {node.content.map(n => renderNode(n))}
+            </span>
+            {isAbs ? (
+              <span aria-hidden="true" className="w-[1.5px] shrink-0 self-stretch bg-current" />
+            ) : isSquare ? (
+              <span aria-hidden="true" className="w-1.5 shrink-0 self-stretch border-y-[1.5px] border-r-[1.5px] border-current" />
+            ) : (
+              <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="w-2 shrink-0 self-stretch" aria-hidden="true"><path d="M 1.5 1 Q 8.5 20 1.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
+            )}
+          </span>
           {node.sup && (
-            <sup className="text-[0.68em] leading-none not-italic font-sans font-normal ml-[0.04em] self-start mt-0.5">
+            <span className="inline-block self-start -mt-1.5 text-[0.72em] leading-none not-italic font-sans font-normal ml-[0.04em]">
               {node.sup.map(n => renderNode(n))}
-            </sup>
+            </span>
           )}
         </span>
       );

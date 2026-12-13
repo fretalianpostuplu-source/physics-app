@@ -302,7 +302,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
               const bodyPath = [...path, `${i}:body`];
               const indexPath = [...path, `${i}:index`];
               view = (
-                <span onClick={target} className="inline-flex items-stretch ml-0.5 mr-0.5 align-middle">
+                <span onClick={target} className="inline-flex items-center ml-0.5 mr-0.5 align-middle">
                   {n.index !== undefined && (
                     <span
                       onClick={(e) => {
@@ -314,24 +314,26 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                       {child(n.index, indexPath, true)}
                     </span>
                   )}
-                  <svg
-                    viewBox="0 0 14 40"
-                    preserveAspectRatio="none"
-                    className="w-3 shrink-0 self-stretch pointer-events-none overflow-visible text-current"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M 1 24 L 4 24 L 7 38 L 14 1"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  </svg>
-                  <span className="inline-flex items-center border-t-[1.5px] border-current pt-0.5 pl-0.5 pr-1">
-                    {child(n.body, bodyPath)}
+                  <span className="inline-flex items-stretch">
+                    <svg
+                      viewBox="0 0 14 40"
+                      preserveAspectRatio="none"
+                      className="relative z-10 w-3 shrink-0 self-stretch mt-[0.75px] overflow-visible pointer-events-none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M 1 24 L 4 24 L 7 38 L 13 0 L 16 0"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    </svg>
+                    <span className="inline-flex items-center border-t-[1.5px] border-current mt-0 pt-0.5 pl-0.5 pr-1">
+                      {child(n.body, bodyPath)}
+                    </span>
                   </span>
                 </span>
               );
@@ -345,8 +347,8 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                     e.stopPropagation();
                     setCursor({ path: basePath, index: n.body.length });
                   }}
-                  className={`inline-block text-[0.65em] leading-none ${
-                    n.type === 'sup' ? 'align-super -translate-y-1.5' : 'translate-y-[0.28em]'
+                  className={`inline-block text-[0.72em] leading-none ${
+                    n.type === 'sup' ? 'self-start -mt-1.5' : 'self-end -mb-1'
                   }`}
                 >
                   {child(n.body, basePath, true)}
@@ -363,22 +365,36 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
               break;
             case 'abs':
               view = (
-                <span onClick={target} className="inline-flex items-center">
-                  <span>|</span>
-                  {child(n.body, basePath)}
-                  <span>|</span>
+                <span onClick={target} className="inline-flex items-stretch mx-0.5">
+                  <span aria-hidden="true" className="w-[1.5px] shrink-0 self-stretch bg-current" />
+                  <span className="inline-flex items-center px-1">
+                    {child(n.body, basePath)}
+                  </span>
+                  <span aria-hidden="true" className="w-[1.5px] shrink-0 self-stretch bg-current" />
                 </span>
               );
               break;
-            case 'paren':
+            case 'paren': {
+              const isSquare = n.bracket === 'square';
               view = (
-                <span onClick={target} className="inline-flex items-center">
-                  <span>(</span>
-                  {child(n.body, basePath)}
-                  <span>)</span>
+                <span onClick={target} className="inline-flex items-stretch mx-0.5">
+                  {isSquare ? (
+                    <span aria-hidden="true" className="w-1.5 shrink-0 self-stretch border-y-[1.5px] border-l-[1.5px] border-current" />
+                  ) : (
+                    <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="w-2 shrink-0 self-stretch" aria-hidden="true"><path d="M 8.5 1 Q 1.5 20 8.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
+                  )}
+                  <span className="inline-flex items-center px-0.5">
+                    {child(n.body, basePath)}
+                  </span>
+                  {isSquare ? (
+                    <span aria-hidden="true" className="w-1.5 shrink-0 self-stretch border-y-[1.5px] border-r-[1.5px] border-current" />
+                  ) : (
+                    <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="w-2 shrink-0 self-stretch" aria-hidden="true"><path d="M 1.5 1 Q 8.5 20 1.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
+                  )}
                 </span>
               );
               break;
+            }
             case 'diff': {
               const targetPath = [...path, `${i}:target`];
               const varPath = [...path, `${i}:variable`];

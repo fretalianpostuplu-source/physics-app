@@ -214,6 +214,10 @@ export function MathKeyboard({
       onInsert({ type: 'paren', body: [] });
       return;
     }
+    if (v === '[□]') {
+      onInsert({ type: 'paren', bracket: 'square', body: [] });
+      return;
+    }
     if (v === '|□|') {
       onInsert({ type: 'abs', body: [] });
       return;
