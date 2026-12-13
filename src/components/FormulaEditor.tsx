@@ -276,7 +276,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
             }
             case 'frac':
               view = (
-                <span onClick={target} className="mx-1 inline-flex flex-col items-center align-middle">
+                <span onClick={target} className="mx-1.5 px-0.5 inline-flex flex-col items-center align-middle">
                   <span
                     onClick={(e) => {
                       e.stopPropagation();
@@ -330,7 +330,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                       {child(n.index, indexPath, true)}
                     </span>
                   )}
-                  <span className="relative z-10 ml-[0.55em] min-w-7 border-t-2 border-transparent px-1 pt-1">
+                  <span className="relative z-10 ml-[0.55em] pl-2 pr-1 pt-1 min-w-7 border-t-2 border-transparent">
                     {child(n.body, bodyPath)}
                   </span>
                 </span>
@@ -379,6 +379,162 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                 </span>
               );
               break;
+            case 'diff': {
+              const targetPath = [...path, `${i}:target`];
+              const varPath = [...path, `${i}:variable`];
+              view = (
+                <span onClick={target} className="inline-flex items-center align-middle mx-1">
+                  <span className="inline-flex flex-col items-center align-middle text-center">
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCursor({ path: targetPath, index: n.target.length });
+                      }}
+                      className="min-w-5 border-b-2 border-current px-1 text-center"
+                    >
+                      d
+                    </span>
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCursor({ path: varPath, index: n.variable?.length ?? 0 });
+                      }}
+                      className="min-w-5 px-1 text-center inline-flex items-center"
+                    >
+                      <span className="font-sans not-italic">d</span>
+                      {n.variable !== undefined ? child(n.variable, varPath, true) : <span className="font-sans not-italic">x</span>}
+                    </span>
+                  </span>
+                  <span className="ml-1 inline-flex items-center">
+                    {child(n.target, targetPath)}
+                  </span>
+                </span>
+              );
+              break;
+            }
+            case 'integral': {
+              const targetPath = [...path, `${i}:target`];
+              const varPath = [...path, `${i}:variable`];
+              view = (
+                <span onClick={target} className="inline-flex items-center align-middle mx-1">
+                  <span className="font-serif text-2xl mx-0.5">∫</span>
+                  <span
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCursor({ path: targetPath, index: n.target.length });
+                    }}
+                    className="inline-flex items-center px-1"
+                  >
+                    {child(n.target, targetPath)}
+                  </span>
+                  <span className="inline-flex items-center ml-1 font-sans not-italic text-sm">
+                    <span className="font-serif italic mr-0.5">d</span>
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCursor({ path: varPath, index: n.variable?.length ?? 0 });
+                      }}
+                      className="inline-flex items-center"
+                    >
+                      {n.variable !== undefined ? child(n.variable, varPath, true) : <span>x</span>}
+                    </span>
+                  </span>
+                </span>
+              );
+              break;
+            }
+            case 'sum': {
+              const topPath = [...path, `${i}:top`];
+              const fromVarPath = [...path, `${i}:fromVar`];
+              const fromValPath = [...path, `${i}:fromVal`];
+              const targetPath = [...path, `${i}:target`];
+              view = (
+                <span onClick={target} className="inline-flex items-center align-middle mx-1">
+                  <span className="inline-flex flex-col items-center text-center">
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCursor({ path: topPath, index: n.top.length });
+                      }}
+                      className="text-[0.65em] leading-none mb-0.5"
+                    >
+                      {child(n.top, topPath, true)}
+                    </span>
+                    <span className="font-serif text-2xl leading-none">Σ</span>
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCursor({ path: fromVarPath, index: n.fromVar.length });
+                      }}
+                      className="text-[0.65em] leading-none mt-0.5 inline-flex items-center gap-0.5"
+                    >
+                      <span className="inline-flex items-center">{child(n.fromVar, fromVarPath, true)}</span>
+                      <span>{n.symbol ?? '='}</span>
+                      <span
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setCursor({ path: fromValPath, index: n.fromVal.length });
+                        }}
+                        className="inline-flex items-center"
+                      >
+                        {child(n.fromVal, fromValPath, true)}
+                      </span>
+                    </span>
+                  </span>
+                  <span
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCursor({ path: targetPath, index: n.target.length });
+                    }}
+                    className="inline-flex items-center ml-1.5"
+                  >
+                    {child(n.target, targetPath)}
+                  </span>
+                </span>
+              );
+              break;
+            }
+            case 'limit': {
+              const varPath = [...path, `${i}:variable`];
+              const toPath = [...path, `${i}:to`];
+              const targetPath = [...path, `${i}:target`];
+              view = (
+                <span onClick={target} className="inline-flex items-center align-middle mx-1">
+                  <span className="inline-flex flex-col items-center text-center font-sans">
+                    <span className="text-sm font-medium leading-tight">lim</span>
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCursor({ path: varPath, index: n.variable.length });
+                      }}
+                      className="text-[0.65em] leading-none mt-0.5 inline-flex items-center gap-0.5 font-serif italic"
+                    >
+                      <span className="inline-flex items-center">{child(n.variable, varPath, true)}</span>
+                      <span className="not-italic font-sans">→</span>
+                      <span
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setCursor({ path: toPath, index: n.to.length });
+                        }}
+                        className="inline-flex items-center"
+                      >
+                        {child(n.to, toPath, true)}
+                      </span>
+                    </span>
+                  </span>
+                  <span
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCursor({ path: targetPath, index: n.target.length });
+                    }}
+                    className="inline-flex items-center ml-1.5"
+                  >
+                    {child(n.target, targetPath)}
+                  </span>
+                </span>
+              );
+              break;
+            }
             case 'func': {
               const funcBasePath = [...path, `${i}:base`];
               const funcArgPath = [...path, `${i}:arg`];

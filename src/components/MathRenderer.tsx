@@ -161,7 +161,7 @@ function renderNode(node: MathNode): React.ReactNode {
       return (
         <span
           key={node.id}
-          className="inline-flex flex-col align-middle text-center mx-1 my-0.5 whitespace-nowrap"
+          className="inline-flex flex-col align-middle text-center mx-1.5 px-0.5 my-0.5 whitespace-nowrap"
         >
           <span className="border-b-[1.5px] border-current pb-1 px-1.5 flex items-center justify-center">
             {node.num.map(n => renderNode(n))}
@@ -180,7 +180,7 @@ function renderNode(node: MathNode): React.ReactNode {
             <path d="M1 55 H12 L25 95 L42 5 H99" fill="none" stroke="currentColor" strokeWidth="1.8" vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
           {node.index && <span className="z-10 -ml-1 self-start -translate-y-1 text-[0.65em] leading-none not-italic font-sans">{node.index.length ? node.index.map(n => renderNode(n)) : <span className="inline-block h-3 w-3 rounded-sm border border-dashed border-current" />}</span>}
-          <span className="relative z-10 ml-[0.55em] inline-flex items-center border-t-2 border-transparent px-1.5 pt-1 pb-0.5">{node.content.map(n => renderNode(n))}</span>
+          <span className="relative z-10 ml-[0.55em] pl-2 pr-1 pt-1 pb-0.5 inline-flex items-center border-t-2 border-transparent">{node.content.map(n => renderNode(n))}</span>
         </span>
       );
     }
@@ -202,6 +202,75 @@ function renderNode(node: MathNode): React.ReactNode {
       );
     }
 
+    case 'diff': {
+      return (
+        <span key={node.id} className="inline-flex items-center align-middle mx-1 whitespace-nowrap">
+          <span className="inline-flex flex-col items-center text-center">
+            <span className="border-b-[1.5px] border-current px-1 pb-0.5">
+              {node.target.length ? node.target.map(n => renderNode(n)) : <span>d</span>}
+            </span>
+            <span className="px-1 pt-0.5 inline-flex items-center">
+              <span className="font-sans not-italic">d</span>
+              {node.variable ? node.variable.map(n => renderNode(n)) : <span className="font-sans not-italic">x</span>}
+            </span>
+          </span>
+        </span>
+      );
+    }
+
+    case 'integral': {
+      return (
+        <span key={node.id} className="inline-flex items-center align-middle mx-1 whitespace-nowrap">
+          <span className="font-serif text-2xl mx-0.5">∫</span>
+          <span className="inline-flex items-center px-1">
+            {node.target.map(n => renderNode(n))}
+          </span>
+          <span className="inline-flex items-center ml-1 font-sans not-italic text-sm">
+            <span className="font-serif italic mr-0.5">d</span>
+            <span>{node.variable ? node.variable.map(n => renderNode(n)) : 'x'}</span>
+          </span>
+        </span>
+      );
+    }
+
+    case 'sum': {
+      return (
+        <span key={node.id} className="inline-flex items-center align-middle mx-1 whitespace-nowrap">
+          <span className="inline-flex flex-col items-center text-center">
+            <span className="text-[0.65em] leading-none mb-0.5">
+              {node.top.map(n => renderNode(n))}
+            </span>
+            <span className="font-serif text-2xl leading-none">Σ</span>
+            <span className="text-[0.65em] leading-none mt-0.5 inline-flex items-center gap-0.5">
+              <span>{node.fromVar.map(n => renderNode(n))}</span>
+              <span>{node.symbol ?? '='}</span>
+              <span>{node.fromVal.map(n => renderNode(n))}</span>
+            </span>
+          </span>
+          <span className="inline-flex items-center ml-1.5">
+            {node.target.map(n => renderNode(n))}
+          </span>
+        </span>
+      );
+    }
+
+    case 'limit': {
+      return (
+        <span key={node.id} className="inline-flex items-center align-middle mx-1 whitespace-nowrap">
+          <span className="inline-flex flex-col items-center text-center font-sans">
+            <span className="text-sm font-medium leading-tight">lim</span>
+            <span className="text-[0.65em] leading-none mt-0.5 inline-flex items-center gap-0.5 font-serif italic">
+              <span>{node.variable.map(n => renderNode(n))}</span>
+              <span className="not-italic font-sans">→</span>
+              <span>{node.to.map(n => renderNode(n))}</span>
+            </span>
+          </span>
+          <span className="inline-flex items-center ml-1.5">
+            {node.target.map(n => renderNode(n))}
+          </span>
+        </span>
+      );
+    }
     case 'func': {
       return (
         <span key={node.id} className="inline-flex items-center align-middle mx-0.5 not-italic whitespace-nowrap">

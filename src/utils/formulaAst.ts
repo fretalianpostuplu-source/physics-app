@@ -8,7 +8,7 @@ export interface SupNode { type: 'sup'; body: Slot }
 export interface SubNode { type: 'sub'; body: Slot }
 export interface VecNode { type: 'vec'; body: Slot }
 export interface AbsNode { type: 'abs'; body: Slot }
-export interface ParenNode { type: 'paren'; body: Slot }
+export interface ParenNode { type: 'paren'; body: Slot; bracket?: 'round' | 'square' }
 export interface DiffNode { type: 'diff'; target: Slot; variable?: Slot }
 export interface IntegralNode { type: 'integral'; target: Slot; variable?: Slot }
 export interface SumNode { type: 'sum'; top: Slot; fromVar: Slot; fromVal: Slot; target: Slot; symbol?: '=' | '→' }
@@ -42,7 +42,7 @@ export function serializeAst(nodes: Slot): string {
       case 'sub': return `_(${serializeAst(n.body)})`;
       case 'vec': return `vec(${serializeAst(n.body)})`;
       case 'abs': return `abs(${serializeAst(n.body)})`;
-      case 'paren': return `(${serializeAst(n.body)})`;
+      case 'paren': return n.bracket === 'square' ? `[${serializeAst(n.body)}]` : `(${serializeAst(n.body)})`;
       case 'diff': return n.variable !== undefined ? `diff(${serializeAst(n.target)},${serializeAst(n.variable)})` : `diff(${serializeAst(n.target)})`;
       case 'integral': return n.variable !== undefined ? `int(${serializeAst(n.target)},${serializeAst(n.variable)})` : `int(${serializeAst(n.target)})`;
       case 'sum': return `sum(${serializeAst(n.top)},${serializeAst(n.fromVar)},${serializeAst(n.fromVal)},${serializeAst(n.target)})`;
@@ -106,6 +106,7 @@ export function deserializeAst(text: string): Slot {
     }
     if (t === 'vec' || t === 'abs') { expect('('); const body = seq([')']); expect(')'); return { type: t, body } as VecNode | AbsNode; }
     if (t === '(') { const body = seq([')']); expect(')'); return { type: 'paren', body }; }
+    if (t === '[') { const body = seq([']']); expect(']'); return { type: 'paren', body, bracket: 'square' }; }
     if (['sin', 'cos', 'tg', 'ctg', 'ln', 'lg', 'log', 'arcsin', 'arccos', 'arctg', 'arcctg', 'sinh', 'cosh', 'tanh', 'coth'].includes(t)) {
       let base: Slot | undefined;
       if (peek() === '_') { take(); if (peek() === '(') { take(); base = seq([')']); expect(')'); } else base = [atom()]; }
@@ -135,7 +136,11 @@ export function fromMathNodes(nodes: StoredNode[]): Slot {
     } else if (n.type === 'root') {
       out.push({ type: 'sqrt', ...(n.index ? { index: fromMathNodes(n.index) } : {}), body: fromMathNodes(n.content) });
     } else if (n.type === 'parens') {
-      out.push(n.kind === 'abs' ? { type: 'abs', body: fromMathNodes(n.content) } : { type: 'paren', body: fromMathNodes(n.content) });
+      out.push(
+        n.kind === 'abs'
+          ? { type: 'abs', body: fromMathNodes(n.content) }
+          : { type: 'paren', body: fromMathNodes(n.content), ...(n.kind === 'square' ? { bracket: 'square' as const } : {}) },
+      );
     } else if (n.type === 'func') {
       out.push({
         type: 'func',
@@ -179,7 +184,7 @@ function toStored(nodes: Slot): StoredNode[] {
     } else if (n.type === 'sqrt') {
       out.push({ id: nodeId(), type: 'root', ...(n.index !== undefined ? { index: toStored(n.index) } : {}), content: toStored(n.body) });
     } else if (n.type === 'paren') {
-      out.push({ id: nodeId(), type: 'parens', kind: 'round', content: toStored(n.body) });
+      out.push({ id: nodeId(), type: 'parens', kind: n.bracket === 'square' ? 'square' : 'round', content: toStored(n.body) });
     } else if (n.type === 'abs') {
       out.push({ id: nodeId(), type: 'parens', kind: 'abs', content: toStored(n.body) });
     } else if (n.type === 'func') {
@@ -273,7 +278,8 @@ export function makeNode(type: 'char' | 'frac' | 'sqrt' | 'sup' | 'sub' | 'vec' 
   if (type === 'integral') return { type, target: [] };
   if (type === 'sum') return { type, top: [], fromVar: [], fromVal: [], target: [] };
   if (type === 'limit') return { type, variable: [], to: [], target: [] };
-  return { type, body: [] } as Exclude<MathNode, CharNode | FracNode | FuncNode | DiffNode | IntegralNode | SumNode | LimitNode>;
+  if (type === 'paren') return { type, body: [], ...(value === 'square' ? { bracket: 'square' as const } : {}) };
+  return { type, body: [] } as Exclude<MathNode, CharNode | FracNode | FuncNode | DiffNode | IntegralNode | SumNode | LimitNode | ParenNode>;
 }
 
 export function hasEmptySlot(nodes: Slot): boolean {
@@ -323,6 +329,14 @@ export function insertAt(root: Slot, cursor: Cursor, node: MathNode): Cursor {
   return { ...cursor, index: at + 1 };
 }
 
+function getCalculusSlotOrder(node: MathNode): string[] | null {
+  if (node.type === 'diff') return node.variable !== undefined ? ['variable', 'target'] : ['target'];
+  if (node.type === 'integral') return node.variable !== undefined ? ['target', 'variable'] : ['target'];
+  if (node.type === 'sum') return ['fromVar', 'fromVal', 'top', 'target'];
+  if (node.type === 'limit') return ['variable', 'to', 'target'];
+  return null;
+}
+
 export function moveCursor(root: Slot, cursor: Cursor, direction: Direction): Cursor {
   const slot = getSlot(root, cursor.path);
   if (direction === 'up' || direction === 'down') {
@@ -348,15 +362,41 @@ export function moveCursor(root: Slot, cursor: Cursor, direction: Direction): Cu
       if (direction === 'left' && parentKey === 'den' && cursor.index === 0) return { path: [...parentPath, `${parentRaw}:num`], index: parent.num.length };
       if (direction === 'left' && parentKey === 'num' && cursor.index === 0) return { path: parentPath, index: Number(parentRaw) };
       if (direction === 'right' && parentKey === 'den' && cursor.index >= parent.den.length) return { path: parentPath, index: Number(parentRaw) + 1 };
+    } else if (parent && parentKey) {
+      const order = getCalculusSlotOrder(parent);
+      if (order) {
+        const idx = order.indexOf(parentKey);
+        if (direction === 'left' && cursor.index === 0) {
+          if (idx > 0) {
+            const prevKey = order[idx - 1];
+            const prevSlot = getSlot(root, [...parentPath, `${parentRaw}:${prevKey}`]);
+            return { path: [...parentPath, `${parentRaw}:${prevKey}`], index: prevSlot.length };
+          }
+          return { path: parentPath, index: Number(parentRaw) };
+        }
+        if (direction === 'right' && cursor.index >= slot.length) {
+          if (idx >= 0 && idx < order.length - 1) {
+            const nextKey = order[idx + 1];
+            return { path: [...parentPath, `${parentRaw}:${nextKey}`], index: 0 };
+          }
+          return { path: parentPath, index: Number(parentRaw) + 1 };
+        }
+      }
     }
   }
-  if (lastPath && parentRaw !== undefined && direction === 'left' && cursor.index === 0) { const i = Number(parentRaw), parent = getSlot(root, parentPath)[i]; if (parent && parent.type !== 'frac' && parent.type !== 'func') return { path: parentPath, index: i }; }
+  if (lastPath && parentRaw !== undefined && direction === 'left' && cursor.index === 0) { const i = Number(parentRaw), parent = getSlot(root, parentPath)[i]; if (parent && parent.type !== 'frac' && parent.type !== 'func' && parent.type !== 'diff' && parent.type !== 'integral' && parent.type !== 'sum' && parent.type !== 'limit') return { path: parentPath, index: i }; }
   if (lastPath && parentRaw !== undefined && direction === 'right') { const i = Number(parentRaw), parent = getSlot(root, parentPath)[i]; const child = parent && 'body' in parent ? parent.body : undefined; if (parent && parent.type !== 'frac' && parent.type !== 'sqrt' && parent.type !== 'func' && child && cursor.index >= child.length) return { path: parentPath, index: i + 1 }; }
   if (direction === 'left' && cursor.index > 0) {
     const i = cursor.index - 1, n = slot[i];
     if (n?.type === 'frac') return { path: [...cursor.path, `${i}:den`], index: n.den.length };
     if (n?.type === 'func') return { path: [...cursor.path, `${i}:arg`], index: n.arg.length };
     if (n?.type === 'sqrt') return n.index !== undefined ? { path: [...cursor.path, `${i}:index`], index: n.index.length } : { path: [...cursor.path, `${i}:body`], index: n.body.length };
+    const nOrder = n ? getCalculusSlotOrder(n) : null;
+    if (nOrder) {
+      const lastKey = nOrder[nOrder.length - 1];
+      const targetSlot = getSlot(root, [...cursor.path, `${i}:${lastKey}`]);
+      return { path: [...cursor.path, `${i}:${lastKey}`], index: targetSlot.length };
+    }
     if (n?.type === 'sup' || n?.type === 'sub' || n?.type === 'vec' || n?.type === 'abs' || n?.type === 'paren') return { path: [...cursor.path, `${i}:body`], index: n.body.length };
     return { ...cursor, index: i };
   }
@@ -365,6 +405,11 @@ export function moveCursor(root: Slot, cursor: Cursor, direction: Direction): Cu
     if (n?.type === 'frac') return { path: [...cursor.path, `${i}:num`], index: 0 };
     if (n?.type === 'func') return n.base !== undefined ? { path: [...cursor.path, `${i}:base`], index: 0 } : { path: [...cursor.path, `${i}:arg`], index: 0 };
     if (n?.type === 'sqrt') return n.index !== undefined ? { path: [...cursor.path, `${i}:index`], index: 0 } : { path: [...cursor.path, `${i}:body`], index: 0 };
+    const nOrder = n ? getCalculusSlotOrder(n) : null;
+    if (nOrder) {
+      const firstKey = nOrder[0];
+      return { path: [...cursor.path, `${i}:${firstKey}`], index: 0 };
+    }
     if (n?.type === 'sup' || n?.type === 'sub' || n?.type === 'vec' || n?.type === 'abs' || n?.type === 'paren') return { path: [...cursor.path, `${i}:body`], index: 0 };
     return { ...cursor, index: i + 1 };
   }
