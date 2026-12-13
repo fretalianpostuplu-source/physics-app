@@ -49,6 +49,8 @@ export function MathKeyboard({
   const insertRef = useRef<(v: string) => void>(() => {});
   const popupRef = useRef<HTMLSpanElement | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
+  const hoveredChoiceRef = useRef<string | null>(null);
+  const pointerStartPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const clearHoldTimer = () => {
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
@@ -61,6 +63,7 @@ export function MathKeyboard({
     clearHoldTimer();
     popupKeyRef.current = null;
     popupOpenRef.current = false;
+    hoveredChoiceRef.current = null;
     setHoveredChoice(null);
     setPopup(null);
   };
@@ -69,8 +72,60 @@ export function MathKeyboard({
     if (popupSelectionRef.current) return;
     popupSelectionRef.current = true;
     didOpenPopupRef.current = false;
+    hoveredChoiceRef.current = null;
     insertRef.current(value);
     closePopup();
+  };
+
+  const pickChoiceByPointer = (clientX: number, clientY: number): string | null => {
+    if (!popupRef.current) return null;
+    const choiceEls = Array.from(popupRef.current.querySelectorAll<HTMLElement>('[data-popup-choice]'));
+    if (choiceEls.length === 0) return null;
+
+    // Group elements by approximate row (clientY close to rect.top / rect.bottom or center Y)
+    // Find the row closest to clientY
+    let bestRowY: number | null = null;
+    let minRowDist = Infinity;
+
+    const rects = choiceEls.map((el) => ({
+      el,
+      choice: el.dataset.popupChoice ?? '',
+      rect: el.getBoundingClientRect(),
+    }));
+
+    for (const item of rects) {
+      const centerY = item.rect.top + item.rect.height / 2;
+      const dist = Math.abs(centerY - clientY);
+      if (dist < minRowDist) {
+        minRowDist = dist;
+        bestRowY = centerY;
+      }
+    }
+
+    if (bestRowY === null) return null;
+
+    // Filter items belonging to the closest row (e.g. within 20px vertical distance of bestRowY)
+    const rowItems = rects.filter((item) => {
+      const centerY = item.rect.top + item.rect.height / 2;
+      return Math.abs(centerY - bestRowY!) < 20;
+    });
+
+    if (rowItems.length === 0) return null;
+
+    // Find the item in this row whose horizontal center is closest to clientX
+    let bestChoice: string | null = null;
+    let minXDist = Infinity;
+
+    for (const item of rowItems) {
+      const centerX = item.rect.left + item.rect.width / 2;
+      const xDist = Math.abs(centerX - clientX);
+      if (xDist < minXDist) {
+        minXDist = xDist;
+        bestChoice = item.choice;
+      }
+    }
+
+    return bestChoice;
   };
 
   useLayoutEffect(() => {
@@ -83,6 +138,13 @@ export function MathKeyboard({
     const clampedLeft = Math.max(minLeft, Math.min(idealLeft, maxRight - popupWidth));
     if (Math.abs(clampedLeft - popup.left) > 0.5) {
       setPopup((prev) => (prev ? { ...prev, left: clampedLeft } : null));
+    }
+    if (hoveredChoiceRef.current === null && pointerStartPosRef.current) {
+      const initialChoice = pickChoiceByPointer(pointerStartPosRef.current.x, pointerStartPosRef.current.y);
+      if (initialChoice) {
+        hoveredChoiceRef.current = initialChoice;
+        setHoveredChoice(initialChoice);
+      }
     }
   }, [popup]);
 
@@ -105,18 +167,17 @@ export function MathKeyboard({
   useEffect(() => {
     const move = (event: PointerEvent) => {
       if (!popupOpenRef.current) return;
-      const target = document.elementFromPoint(event.clientX, event.clientY);
-      const option = target?.closest<HTMLElement>('[data-popup-choice]');
-      setHoveredChoice(option?.dataset.popupChoice ?? null);
+      const choice = pickChoiceByPointer(event.clientX, event.clientY);
+      hoveredChoiceRef.current = choice;
+      setHoveredChoice(choice);
     };
 
     const release = (event: PointerEvent) => {
       clearHoldTimer();
       if (!didOpenPopupRef.current) return;
-      const target = document.elementFromPoint(event.clientX, event.clientY);
-      const option = target?.closest<HTMLElement>('[data-popup-choice]');
-      if (option?.dataset.popupChoice) {
-        choosePopupOption(option.dataset.popupChoice);
+      const choice = hoveredChoiceRef.current ?? pickChoiceByPointer(event.clientX, event.clientY);
+      if (choice) {
+        choosePopupOption(choice);
       } else {
         didOpenPopupRef.current = false;
         closePopup();
@@ -251,6 +312,15 @@ export function MathKeyboard({
       });
       return;
     }
+    if (v === 'log' || v === 'log□') {
+      onInsert({
+        type: 'func',
+        name: 'log',
+        base: [],
+        arg: [],
+      });
+      return;
+    }
     text(v);
   };
 
@@ -266,6 +336,7 @@ export function MathKeyboard({
       onPointerDown={(e) => {
         didOpenPopupRef.current = false;
         clearHoldTimer();
+        pointerStartPosRef.current = { x: e.clientX, y: e.clientY };
         if (options.length) {
           popupSelectionRef.current = false;
           popupKeyRef.current = label;
@@ -278,6 +349,7 @@ export function MathKeyboard({
           holdTimerRef.current = setTimeout(() => {
             didOpenPopupRef.current = true;
             popupOpenRef.current = true;
+            hoveredChoiceRef.current = null;
             setHoveredChoice(null);
             setPopup({ key: label, items: options, bottom, anchorCenterX, left: minLeft });
           }, 250);
@@ -318,7 +390,7 @@ export function MathKeyboard({
         insert(label);
       }}
       data-popup-key={options.length > 0 ? label : undefined}
-      className={`${base} relative flex min-h-10 select-none items-center justify-center px-1 text-sm font-medium ${
+      className={`${base} touch-none relative flex min-h-10 select-none items-center justify-center px-1 text-sm font-medium ${
         /^(?:[0-9]|,|=)$/.test(label) ? 'bg-[#E7F1F2] dark:bg-[#243D42]' : ''
       }`}
     >
@@ -473,7 +545,7 @@ export function MathKeyboard({
     'π': ['Δ', 'α', 'ω', 'λ', 'μ', 'ρ', 'φ'],
     '%': ['°', '∞'],
   };
-  const func = ['e', 'ln', 'lg', 'log□', 'exp', 'f(x)', '!', '·10ⁿ', '|□|', '≈', '∞', 'const'];
+  const func = ['e', 'ln', 'lg', 'log', 'exp', 'f(x)', '!', '·10ⁿ', '|□|', '≈', '∞', 'const'];
   const trig = ['rad', 'sin', 'cos', 'tg', 'ctg', '°', 'arcsin', 'arccos', 'arctg', 'arcctg', 'sinh', 'cosh', 'tanh', 'coth'];
   const calculus = ['d/dx', 'd/d□', '∫□dx', '∫□d□', 'Σ', 'lim', 'dx', 'dy', 'Δ', '∞', "y'", 'aₙ', '…'];
 
