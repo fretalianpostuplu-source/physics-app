@@ -11,7 +11,7 @@ export const MathRenderer: React.FC<MathRendererProps> = ({ nodes, className = '
 
   return (
     <span className={`inline-flex items-center flex-wrap gap-x-1 font-serif italic text-base sm:text-lg ${className}`}>
-      {nodes.map(node => renderNode(node))}
+      {renderNodesList(nodes)}
     </span>
   );
 };
@@ -52,13 +52,56 @@ export const UnitRenderer: React.FC<UnitRendererProps> = ({ unit, className = ''
   if(pieces.length===1&&pieces[0].type==='text'&& !source.includes('/')) return <span className={`inline-flex items-center font-mono text-xs leading-none whitespace-pre text-slate-900 dark:text-slate-100 ${className}`}>{renderText(source)}</span>;
   return <span className={`inline-flex flex-wrap items-center gap-x-1 font-mono text-xs leading-none whitespace-pre text-slate-900 dark:text-slate-100 ${className}`}>
     {pieces.map((piece,index)=>{
-      if(piece.type==='fraction')return <span key={index} className="inline-flex flex-col items-center justify-center text-[10px] leading-[1.15]"><span className="border-b border-current px-1 pb-[1px]">{renderText(piece.value)}</span><span className="px-1 pt-[1px]">{renderText(piece.denominator??'')}</span></span>;
+      if(piece.type==='fraction')return <span key={index} className="inline-flex flex-col items-center justify-center text-[10px] leading-[1.15]"><span className="pb-[1px]">{renderText(piece.value)}</span><span className="w-full h-[1.5px] bg-current my-0.5" /><span className="pt-[1px]">{renderText(piece.denominator??'')}</span></span>;
       const slash=piece.value.indexOf('/');
-      if(slash>=0)return <span key={index} className="inline-flex flex-col items-center justify-center text-[10px] leading-[1.15]"><span className="border-b border-current px-1 pb-[1px]">{renderText(piece.value.slice(0,slash).trim())}</span><span className="px-1 pt-[1px]">{renderText(piece.value.slice(slash+1).trim())}</span></span>;
+      if(slash>=0)return <span key={index} className="inline-flex flex-col items-center justify-center text-[10px] leading-[1.15]"><span className="pb-[1px]">{renderText(piece.value.slice(0,slash).trim())}</span><span className="w-full h-[1.5px] bg-current my-0.5" /><span className="pt-[1px]">{renderText(piece.value.slice(slash+1).trim())}</span></span>;
       return <span key={index}>{renderText(piece.value)}</span>;
     })}
   </span>;
 };
+
+function renderNodesList(nodes: MathNode[]): React.ReactNode[] {
+  const result: React.ReactNode[] = [];
+  let i = 0;
+  while (i < nodes.length) {
+    const node = nodes[i];
+    if (node.type === 'func' && i + 1 < nodes.length) {
+      const next = nodes[i + 1];
+      if (next.type === 'parens' && next.sup && next.content.length === 0) {
+        result.push(renderFuncWithSup(node, next.sup, i));
+        i += 2;
+        continue;
+      }
+    }
+    result.push(renderNode(node));
+    i++;
+  }
+  return result;
+}
+
+function renderFuncWithSup(node: MathFuncNode, supNodes: MathNode[], keyIndex: number): React.ReactNode {
+  return (
+    <span key={node.id || keyIndex} className="inline-flex items-center align-middle mx-0.5 not-italic whitespace-nowrap py-[0.3em]">
+      <span className="font-sans font-medium whitespace-nowrap">
+        {node.name}
+      </span>
+      {node.base && (
+        <sub
+          className="text-[0.68em] leading-none not-italic font-sans font-normal ml-[0.04em]"
+          style={{ verticalAlign: '-0.22em' }}
+        >
+          {node.base.map(n => renderNode(n))}
+        </sub>
+      )}
+      <span className="inline-block self-start -mt-[0.3em] text-[0.72em] leading-none not-italic font-sans font-normal ml-[0.04em]">
+        {supNodes.map(n => renderNode(n))}
+      </span>
+      <span className="font-sans not-italic ml-0.5">(</span>
+      <span className="inline-flex items-center">{node.arg.map(n => renderNode(n))}</span>
+      <span className="font-sans not-italic">)</span>
+    </span>
+  );
+}
 
 function renderNode(node: MathNode): React.ReactNode {
   switch (node.type) {
@@ -90,14 +133,14 @@ function renderNode(node: MathNode): React.ReactNode {
 
       const renderSub = () =>
         node.sub ? (
-          <span className="inline-block self-end -mb-1 text-[0.72em] leading-none not-italic font-sans font-normal ml-[0.04em]">
+          <span className="inline-block self-end -mb-[0.3em] text-[0.72em] leading-none not-italic font-sans font-normal ml-[0.04em]">
             {node.sub.map(n => renderNode(n))}
           </span>
         ) : null;
 
       const renderSup = () =>
         node.sup ? (
-          <span className="inline-block self-start -mt-1 text-[0.72em] leading-none not-italic font-sans font-normal ml-[0.04em]">
+          <span className="inline-block self-start -mt-[0.3em] text-[0.72em] leading-none not-italic font-sans font-normal ml-[0.04em]">
             {node.sup.map(n => renderNode(n))}
           </span>
         ) : null;
@@ -117,12 +160,12 @@ function renderNode(node: MathNode): React.ReactNode {
               {renderSup()}
             </span>
           ) : (
-            <span className={`inline-flex items-center ${node.sup ? 'pt-1.5' : ''}`}>
+            <span className={`inline-flex items-center ${node.sup || node.sub ? 'py-[0.3em]' : ''}`}>
               {baseEl}
               {node.sub && node.sup ? (
                 <span className="inline-flex flex-col justify-center align-middle text-[0.72em] leading-[1.05] not-italic font-sans font-normal ml-[0.04em]">
-                  <span className="self-start -mt-1">{node.sup.map(n => renderNode(n))}</span>
-                  <span className="self-end -mb-1">{node.sub.map(n => renderNode(n))}</span>
+                  <span className="self-start -mt-[0.3em]">{node.sup.map(n => renderNode(n))}</span>
+                  <span className="self-end -mb-[0.3em]">{node.sub.map(n => renderNode(n))}</span>
                 </span>
               ) : (
                 <>
@@ -151,12 +194,13 @@ function renderNode(node: MathNode): React.ReactNode {
       return (
         <span
           key={node.id}
-          className="inline-flex flex-col align-middle text-center mx-0.5 px-0.5 my-0.5 whitespace-nowrap"
+          className="inline-flex flex-col items-center align-middle text-center mx-0.5 px-0.5 my-0.5 whitespace-nowrap"
         >
-          <span className="border-b-[1.5px] border-current pb-1 px-1.5 flex items-center justify-center">
+          <span className="pb-0.5 px-1.5 flex items-center justify-center">
             {node.num.map(n => renderNode(n))}
           </span>
-          <span className="pt-1 px-1.5 flex items-center justify-center">
+          <span className="w-full h-[1.5px] bg-current my-0.5" />
+          <span className="pt-0.5 px-1.5 flex items-center justify-center">
             {node.den.map(n => renderNode(n))}
           </span>
         </span>
@@ -200,7 +244,7 @@ function renderNode(node: MathNode): React.ReactNode {
       const isSquare = node.kind === 'square';
       const isAbs = node.kind === 'abs';
       return (
-        <span key={node.id} className="inline-flex items-center align-middle mx-0.5">
+        <span key={node.id} className={`inline-flex items-center align-middle mx-0.5 ${node.sup ? 'pt-[0.45em]' : ''}`}>
           <span className="inline-flex items-stretch">
             {isAbs ? (
               <span aria-hidden="true" className="w-[1.5px] shrink-0 self-stretch bg-current" />
@@ -221,7 +265,7 @@ function renderNode(node: MathNode): React.ReactNode {
             )}
           </span>
           {node.sup && (
-            <span className="inline-block self-start -mt-1.5 text-[0.72em] leading-none not-italic font-sans font-normal ml-[0.04em]">
+            <span className="inline-block self-start -mt-[0.45em] text-[0.72em] leading-none not-italic font-sans font-normal ml-[0.04em]">
               {node.sup.map(n => renderNode(n))}
             </span>
           )}

@@ -4,8 +4,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Физика. Тренажёр</title>
+    <script>
+      try {
+        const theme = localStorage.getItem('physics-app-theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        if (theme === 'dark') {
+          document.documentElement.classList.add('dark');
+          document.documentElement.style.backgroundColor = '#0B1517';
+        } else {
+          document.documentElement.style.backgroundColor = '#EDF6F7';
+        }
+      } catch (e) {}
+    </script>
   </head>
-  <body class="bg-[#EDF6F7] text-[#102A2E] antialiased">
+  <body class="bg-[#EDF6F7] dark:bg-[#0B1517] text-[#102A2E] antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

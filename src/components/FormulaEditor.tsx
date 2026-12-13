@@ -54,8 +54,55 @@ function flattenFolders(folders: Folder[]) {
 }
 
 export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: FormulaEditorProps) {
-  const [ast, setAst] = useState<Slot>(() =>
-    formula
+  const [tab, setTab] = useState<'formula' | 'description'>(() => {
+    try {
+      const draft = localStorage.getItem('physics-formula-draft-v1');
+      if (draft) {
+        const parsed = JSON.parse(draft);
+        if (parsed && parsed.tab) return parsed.tab;
+      }
+    } catch {}
+    return 'formula';
+  });
+  const [title, setTitle] = useState(() => {
+    try {
+      const draft = localStorage.getItem('physics-formula-draft-v1');
+      if (draft) {
+        const parsed = JSON.parse(draft);
+        if (parsed && typeof parsed.title === 'string') return parsed.title;
+      }
+    } catch {}
+    return formula?.title ?? '';
+  });
+  const [folderId, setFolderId] = useState(() => {
+    try {
+      const draft = localStorage.getItem('physics-formula-draft-v1');
+      if (draft) {
+        const parsed = JSON.parse(draft);
+        if (parsed && typeof parsed.folderId === 'string') return parsed.folderId;
+      }
+    } catch {}
+    return formula?.folderId ?? defaultFolderId ?? '';
+  });
+  const [variables, setVariables] = useState<EditorVariable[]>(() => {
+    try {
+      const draft = localStorage.getItem('physics-formula-draft-v1');
+      if (draft) {
+        const parsed = JSON.parse(draft);
+        if (parsed && Array.isArray(parsed.variables)) return parsed.variables;
+      }
+    } catch {}
+    return formula?.variables ?? [];
+  });
+  const [ast, setAst] = useState<Slot>(() => {
+    try {
+      const draft = localStorage.getItem('physics-formula-draft-v1');
+      if (draft) {
+        const parsed = JSON.parse(draft);
+        if (parsed && Array.isArray(parsed.ast)) return parsed.ast;
+      }
+    } catch {}
+    return formula
       ? [
           ...fromMathNodes(formula.lhs),
           { type: 'char' as const, value: '=' },
@@ -63,11 +110,22 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
             i ? [{ type: 'char' as const, value: '=' } as VisualNode, ...fromMathNodes(part)] : fromMathNodes(part),
           ),
         ]
-      : [],
-  );
+      : [];
+  });
   const [cursor, setCursor] = useState<Cursor>({ path: [], index: 0 });
   const astRef = useRef(ast);
   const cursorRef = useRef(cursor);
+
+  const editingId = formula?.id ?? (function() {
+    try {
+      const draft = localStorage.getItem('physics-formula-draft-v1');
+      if (draft) {
+        const parsed = JSON.parse(draft);
+        if (parsed && parsed.editingId) return parsed.editingId;
+      }
+    } catch {}
+    return undefined;
+  })();
 
   useEffect(() => {
     astRef.current = ast;
@@ -76,10 +134,23 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
   useEffect(() => {
     cursorRef.current = cursor;
   }, [cursor]);
-  const [tab, setTab] = useState<'formula' | 'description'>('formula');
-  const [title, setTitle] = useState(formula?.title ?? '');
-  const [folderId, setFolderId] = useState(formula?.folderId ?? defaultFolderId ?? '');
-  const [variables, setVariables] = useState<EditorVariable[]>(formula?.variables ?? []);
+
+  // Автосохранение черновика в localStorage
+  useEffect(() => {
+    try {
+      const draftData = {
+        formula: formula ? { id: formula.id, title: formula.title, folderId: formula.folderId, lhs: formula.lhs, rhsParts: formula.rhsParts, variables: formula.variables, enabled: formula.enabled, masteryCount: formula.masteryCount, totalAttempts: formula.totalAttempts, correctAttempts: formula.correctAttempts } : undefined,
+        defaultFolderId,
+        editingId,
+        ast,
+        tab,
+        title,
+        folderId,
+        variables,
+      };
+      localStorage.setItem('physics-formula-draft-v1', JSON.stringify(draftData));
+    } catch {}
+  }, [ast, tab, title, folderId, variables, formula, defaultFolderId, editingId]);
   const [folders, setFolders] = useState<Array<{ folder: Folder; label: string }>>([]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -282,16 +353,17 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                       e.stopPropagation();
                       setCursor({ path: [...path, `${i}:num`], index: n.num.length });
                     }}
-                    className="min-w-7 border-b-2 border-current px-1 pb-1 text-center"
+                    className="min-w-7 px-1 pb-0.5 text-center"
                   >
                     {child(n.num, [...path, `${i}:num`])}
                   </span>
+                  <span className="w-full h-[1.5px] bg-current my-0.5" />
                   <span
                     onClick={(e) => {
                       e.stopPropagation();
                       setCursor({ path: [...path, `${i}:den`], index: n.den.length });
                     }}
-                    className="min-w-7 px-1 pt-1 text-center"
+                    className="min-w-7 px-1 pt-0.5 text-center"
                   >
                     {child(n.den, [...path, `${i}:den`])}
                   </span>
@@ -339,7 +411,25 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
               );
               break;
             }
-            case 'sup':
+            case 'sup': {
+              const prevNode = i > 0 ? slot[i - 1] : undefined;
+              if (prevNode?.type === 'func') {
+                view = null;
+                break;
+              }
+              view = (
+                <span
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCursor({ path: basePath, index: n.body.length });
+                  }}
+                  className="inline-block self-start -mt-[0.3em] text-[0.72em] leading-none"
+                >
+                  {child(n.body, basePath, true)}
+                </span>
+              );
+              break;
+            }
             case 'sub':
               view = (
                 <span
@@ -347,9 +437,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                     e.stopPropagation();
                     setCursor({ path: basePath, index: n.body.length });
                   }}
-                  className={`inline-block text-[0.72em] leading-none ${
-                    n.type === 'sup' ? 'self-start -mt-1' : 'self-end -mb-1'
-                  }`}
+                  className="inline-block self-end -mb-[0.3em] text-[0.72em] leading-none"
                 >
                   {child(n.body, basePath, true)}
                 </span>
@@ -554,8 +642,11 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
             case 'func': {
               const funcBasePath = [...path, `${i}:base`];
               const funcArgPath = [...path, `${i}:arg`];
+              const nextNode = i + 1 < slot.length ? slot[i + 1] : undefined;
+              const hasSup = nextNode?.type === 'sup';
+              const supPath = hasSup ? [...path, `${i + 1}:body`] : [];
               view = (
-                <span onClick={target} className="inline-flex items-center font-sans not-italic">
+                <span onClick={target} className={`inline-flex items-center font-sans not-italic ${hasSup ? 'py-[0.3em]' : ''}`}>
                   <span>{n.name}</span>
                   {n.base !== undefined && (
                     <span
@@ -563,9 +654,20 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                         e.stopPropagation();
                         setCursor({ path: funcBasePath, index: n.base!.length });
                       }}
-                      className="inline-block translate-y-[0.28em] text-[0.65em] leading-none"
+                      className="inline-block translate-y-[0.28em] text-[0.72em] leading-none"
                     >
                       {child(n.base, funcBasePath, true)}
+                    </span>
+                  )}
+                  {hasSup && nextNode && nextNode.type === 'sup' && (
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCursor({ path: supPath, index: nextNode.body.length });
+                      }}
+                      className="inline-block self-start -mt-[0.3em] text-[0.72em] leading-none"
+                    >
+                      {child(nextNode.body, supPath, true)}
                     </span>
                   )}
                   <span className="ml-0.5">(</span>
@@ -672,6 +774,9 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
           });
         }
       });
+      try {
+        localStorage.removeItem('physics-formula-draft-v1');
+      } catch {}
       onSaved();
     } catch (cause) {
       setError(cause instanceof Error ? `Не удалось сохранить: ${cause.message}` : 'Не удалось сохранить формулу.');
@@ -704,7 +809,12 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
     <section className="fixed inset-0 z-[100] mx-auto flex h-dvh w-full max-w-[360px] flex-col overflow-hidden bg-[#EDF6F7] text-[#102A2E] dark:bg-[#0E1A1C] dark:text-[#E6F4F5]">
       <header className="shrink-0 border-b border-[#D8ECEE] bg-white px-3 py-2 dark:border-[#243D42] dark:bg-[#0B1517]">
         <div className="flex items-center gap-2">
-          <button type="button" onClick={onCancel} aria-label="Закрыть" className="rounded-lg p-2">
+          <button type="button" onClick={() => {
+            try {
+              localStorage.removeItem('physics-formula-draft-v1');
+            } catch {}
+            onCancel();
+          }} aria-label="Закрыть" className="rounded-lg p-2">
             <X size={20} />
           </button>
           <h1 className="flex-1 whitespace-nowrap text-base font-bold">

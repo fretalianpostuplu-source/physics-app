@@ -8,11 +8,28 @@ import { Formula } from './types/models';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<'formulas' | 'train' | 'stats' | 'settings'>('formulas');
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      const saved = localStorage.getItem('physics-app-theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [isCatalogEditMode, setIsCatalogEditMode] = useState(false);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [newFolderSignal, setNewFolderSignal] = useState(0);
-  const [formulaEditor, setFormulaEditor] = useState<{ formula?: Formula; folderId: string | null } | null>(null);
+  const [formulaEditor, setFormulaEditor] = useState<{ formula?: Formula; folderId: string | null; editingId?: string } | null>(() => {
+    try {
+      const draft = localStorage.getItem('physics-formula-draft-v1');
+      if (draft) {
+        const parsed = JSON.parse(draft);
+        if (parsed) return parsed;
+      }
+    } catch {}
+    return null;
+  });
 
   useEffect(() => {
     initializeDatabase().then(() => {
@@ -45,10 +62,15 @@ export function App() {
   const toggleTheme = async () => {
     const nextTheme = theme === 'light' ? 'dark' : 'light';
     setTheme(nextTheme);
+    try {
+      localStorage.setItem('physics-app-theme', nextTheme);
+    } catch {}
     if (nextTheme === 'dark') {
       document.documentElement.classList.add('dark');
+      document.documentElement.style.backgroundColor = '#0B1517';
     } else {
       document.documentElement.classList.remove('dark');
+      document.documentElement.style.backgroundColor = '#EDF6F7';
     }
     await db.settings.update('main', { theme: nextTheme });
   };
