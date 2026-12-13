@@ -1,9 +1,17 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root {
+  color-scheme: only light;
+}
+
+:root.dark {
+  color-scheme: dark;
+}
+
 @layer base {
   :root {
-    --bg-light: #EDF6F7;
+    --bg-light: #F4F7F8;
     --card-light: #FFFFFF;
     --card-border-light: #D8ECEE;
     --text-main-light: #102A2E;
@@ -31,4 +39,5 @@ body {
 * {
   @apply transition-colors duration-300 ease-in-out;
 }
+
 

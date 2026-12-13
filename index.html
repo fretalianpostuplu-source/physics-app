@@ -3,20 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" id="meta-color-scheme" content="only light" />
+    <meta name="theme-color" content="#F4F7F8" />
     <title>Физика. Тренажёр</title>
     <script>
       try {
         const theme = localStorage.getItem('physics-app-theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-        if (theme === 'dark') {
-          document.documentElement.classList.add('dark');
-          document.documentElement.style.backgroundColor = '#0B1517';
-        } else {
-          document.documentElement.style.backgroundColor = '#EDF6F7';
+        const isDark = theme === 'dark';
+        document.documentElement.classList.toggle('dark', isDark);
+        document.documentElement.style.colorScheme = isDark ? 'dark' : 'only light';
+        document.getElementById('meta-color-scheme')?.setAttribute('content', isDark ? 'dark' : 'only light');
+        document.documentElement.style.backgroundColor = isDark ? '#0B1517' : '#F4F7F8';
+        const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+        if (themeColorMeta) {
+          themeColorMeta.setAttribute('content', isDark ? '#0B1517' : '#F4F7F8');
         }
       } catch (e) {}
     </script>
   </head>
-  <body class="bg-[#EDF6F7] dark:bg-[#0B1517] text-[#102A2E] antialiased">
+  <body class="bg-[#F4F7F8] dark:bg-[#0B1517] text-[#102A2E] antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

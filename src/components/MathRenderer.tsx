@@ -180,13 +180,13 @@ function renderNode(node: MathNode): React.ReactNode {
       return (
         <span
           key={node.id}
-          className="inline-flex flex-col items-center align-middle text-center mx-0.5 px-0.5 my-0.5 whitespace-nowrap text-[0.88em]"
+          className="inline-grid grid-rows-[1fr_auto_1fr] justify-items-center align-middle mx-0.5 px-0.5 my-0.5 whitespace-nowrap text-[0.88em]"
         >
-          <span className="pb-0.5 px-1.5 flex items-center justify-center">
+          <span className="self-end inline-flex items-center justify-center pb-0.5 px-1.5 text-center">
             {node.num.map(n => renderNode(n))}
           </span>
-          <span className="w-full h-[1.5px] bg-current my-0.5" />
-          <span className="pt-1 px-1.5 flex items-center justify-center">
+          <span aria-hidden="true" className="w-full justify-self-stretch h-[1.5px] bg-current my-[1px]" />
+          <span className="self-start inline-flex items-center justify-center pt-1 px-1.5 text-center">
             {node.den.map(n => renderNode(n))}
           </span>
         </span>
@@ -202,23 +202,25 @@ function renderNode(node: MathNode): React.ReactNode {
             </span>
           )}
           <span className="inline-flex items-stretch">
-            <svg
-              viewBox="0 0 14 40"
-              preserveAspectRatio="none"
-              className="relative z-10 w-[0.55em] min-w-[8px] shrink-0 self-stretch mt-[0.75px] overflow-visible pointer-events-none"
-              aria-hidden="true"
-            >
-              <path
-                d="M 1 24 L 4 24 L 7 38 L 13 0 L 16 0"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                vectorEffect="non-scaling-stroke"
-              />
-            </svg>
-            <span className="inline-flex items-center border-t-[1.5px] border-current mt-0 pt-0.5 pl-0.5 pr-1">
+            <span className="relative w-[0.55em] min-w-[7px] shrink-0 self-stretch mt-[0.75px]">
+              <svg
+                viewBox="0 0 14 40"
+                preserveAspectRatio="none"
+                className="absolute inset-0 z-10 h-full w-full overflow-visible pointer-events-none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M 1 24 L 4 24 L 7 38 L 13 0 L 16 0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </svg>
+            </span>
+            <span className="inline-flex items-center border-t-[1.5px] border-current pt-[2px] pl-[2px] pr-[3px] leading-none">
               {node.content.map(n => renderNode(n))}
             </span>
           </span>

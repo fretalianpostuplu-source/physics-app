@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { BookOpen, Play, BarChart2, Settings as SettingsIcon, FolderPlus, Plus, Check } from 'lucide-react';
 import { db, initializeDatabase } from './db/database';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -31,28 +31,68 @@ export function App() {
     return null;
   });
 
+  const applyTheme = useCallback((currentTheme: 'light' | 'dark') => {
+    const isDark = currentTheme === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.style.colorScheme = isDark ? 'dark' : 'only light';
+    document.getElementById('meta-color-scheme')?.setAttribute('content', isDark ? 'dark' : 'only light');
+    document.documentElement.style.backgroundColor = isDark ? '#0B1517' : '#F4F7F8';
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute('content', isDark ? '#0B1517' : '#F4F7F8');
+    }
+  }, []);
+
   useEffect(() => {
     initializeDatabase().then(() => {
       db.settings.get('main').then(s => {
         if (s) {
           setTheme(s.theme);
-          if (s.theme === 'dark') {
-            document.documentElement.classList.add('dark');
-          } else {
-            document.documentElement.classList.remove('dark');
-          }
+          applyTheme(s.theme);
+        } else {
+          applyTheme(theme);
         }
       });
     });
-  }, []);
+  }, [applyTheme, theme]);
 
   useEffect(() => {
-    if (theme === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-  }, [theme]);
+    applyTheme(theme);
+  }, [theme, applyTheme]);
+
+  useEffect(() => {
+    const handleVisibilityOrFocus = () => {
+      if (!document.hidden && document.visibilityState === 'visible') {
+        try {
+          const saved = localStorage.getItem('physics-app-theme');
+          if (saved === 'dark' || saved === 'light') {
+            setTheme(saved);
+            applyTheme(saved);
+          } else {
+            applyTheme(theme);
+          }
+        } catch {
+          applyTheme(theme);
+        }
+      }
+    };
+
+    const handlePageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        handleVisibilityOrFocus();
+      }
+    };
+
+    window.addEventListener('pageshow', handlePageShow);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+
+    return () => {
+      window.removeEventListener('pageshow', handlePageShow);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+    };
+  }, [applyTheme, theme]);
 
   const formulasCount = useLiveQuery(() => db.formulas.count(), []) ?? 0;
   const learnedCount = useLiveQuery(() => db.formulas.where('masteryCount').aboveOrEqual(2).count(), []) ?? 0;
@@ -65,13 +105,7 @@ export function App() {
     try {
       localStorage.setItem('physics-app-theme', nextTheme);
     } catch {}
-    if (nextTheme === 'dark') {
-      document.documentElement.classList.add('dark');
-      document.documentElement.style.backgroundColor = '#0B1517';
-    } else {
-      document.documentElement.classList.remove('dark');
-      document.documentElement.style.backgroundColor = '#EDF6F7';
-    }
+    applyTheme(nextTheme);
     await db.settings.update('main', { theme: nextTheme });
   };
 
@@ -91,7 +125,7 @@ export function App() {
   const showCatalogEditBar = activeTab === 'formulas' && isCatalogEditMode;
 
   return (
-    <div className="h-dvh overflow-hidden bg-[#EDF6F7] dark:bg-[#0E1A1C] text-[#102A2E] dark:text-[#E6F4F5] flex flex-col max-w-md mx-auto relative shadow-2xl">
+    <div className="h-dvh overflow-hidden bg-[#F4F7F8] dark:bg-[#0E1A1C] text-[#102A2E] dark:text-[#E6F4F5] flex flex-col max-w-md mx-auto relative shadow-2xl">
       <header className="bg-[#0E7490] dark:bg-[#0B1517] text-white px-4 py-3 rounded-b-2xl shadow-md flex items-center justify-between z-10">
         <div className="flex items-center space-x-2 min-w-0">
           <button onClick={() => handleTabChange('settings')} className="p-2 rounded-xl hover:bg-white/10 transition-colors shrink-0">
@@ -189,7 +223,7 @@ export function App() {
         >
           <button
             onClick={() => setNewFolderSignal(s => s + 1)}
-            className="flex-1 min-w-0 bg-[#EDF6F7] dark:bg-[#162629] border border-[#0E7490] dark:border-[#14B8A6] text-[#0E7490] dark:text-[#14B8A6] hover:bg-[#0E7490]/10 px-2 py-2 rounded-xl text-xs font-medium flex items-center justify-center gap-1 whitespace-nowrap"
+            className="flex-1 min-w-0 bg-[#F4F7F8] dark:bg-[#162629] border border-[#0E7490] dark:border-[#14B8A6] text-[#0E7490] dark:text-[#14B8A6] hover:bg-[#0E7490]/10 px-2 py-2 rounded-xl text-xs font-medium flex items-center justify-center gap-1 whitespace-nowrap"
           >
             <FolderPlus className="w-4 h-4 shrink-0" />
             <span>Папка</span>
