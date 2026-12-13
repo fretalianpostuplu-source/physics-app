@@ -237,7 +237,7 @@ export function extractSymbols(nodes: Slot): Array<{ tileKey: string; node: Stor
     for (let i = 0; i < slot.length; i++) {
       const n = slot[i];
       if (n.type === 'char') {
-        if (['=', '+', '−', '-', '·', '±', ','].includes(n.value) || /^[0-9]$/.test(n.value)) continue;
+        if (['=', '+', '−', '-', '·', '±', ',', '…'].includes(n.value) || /^[0-9]$/.test(n.value)) continue;
         const subs: SubNode[] = [];
         while (slot[i + 1]?.type === 'sub') {
           const next = slot[++i];

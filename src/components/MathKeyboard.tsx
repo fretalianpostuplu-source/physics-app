@@ -148,8 +148,32 @@ export function MathKeyboard({
       onInsertSequence([char('·'), char('1'), char('0'), { type: 'sup', body: [] }]);
       return;
     }
-    if (v === 'log□') {
-      onInsert({ type: 'func', name: 'log', base: [], arg: [] });
+    if (v === 'd/dx') {
+      onInsert({ type: 'diff', target: [], variable: [char('x')] });
+      return;
+    }
+    if (v === 'd/d□') {
+      onInsert({ type: 'diff', target: [], variable: [] });
+      return;
+    }
+    if (v === '∫□dx') {
+      onInsert({ type: 'integral', target: [], variable: [char('x')] });
+      return;
+    }
+    if (v === '∫□d□') {
+      onInsert({ type: 'integral', target: [], variable: [] });
+      return;
+    }
+    if (v === 'Σ') {
+      onInsert({ type: 'sum', top: [], fromVar: [], fromVal: [], target: [] });
+      return;
+    }
+    if (v === 'lim') {
+      onInsert({ type: 'limit', variable: [], to: [], target: [] });
+      return;
+    }
+    if (v === '…') {
+      onInsert({ type: 'char', value: '…' });
       return;
     }
     if (v === '□/□') {
@@ -442,7 +466,7 @@ export function MathKeyboard({
   };
   const func = ['e', 'ln', 'lg', 'log□', 'exp', 'f(x)', '!', '·10ⁿ', '|□|', '≈', '∞', 'const'];
   const trig = ['rad', 'sin', 'cos', 'tg', 'ctg', '°', 'arcsin', 'arccos', 'arctg', 'arcctg', 'sinh', 'cosh', 'tanh', 'coth'];
-  const calculus = ['d/dx', 'd/d□', '∫□dx', '∫□d□', 'Σ', 'lim', 'dx', 'dy', 'Δ', '∞', "y'", 'aₙ'];
+  const calculus = ['d/dx', 'd/d□', '∫□dx', '∫□d□', 'Σ', 'lim', 'dx', 'dy', 'Δ', '∞', "y'", 'aₙ', '…'];
 
   return (
     <section
