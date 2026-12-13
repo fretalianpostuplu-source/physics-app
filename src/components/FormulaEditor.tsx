@@ -297,7 +297,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
     activePath(path) && cursor.index === index ? (
       <span
         className={`mx-[1px] inline-block w-[2px] animate-pulse rounded bg-[#0E6B74] align-middle dark:bg-[#2DD4BF] ${
-          compact ? 'h-3.5' : 'h-7'
+          compact ? 'h-[1.1em]' : 'h-[1.1em]'
         }`}
       />
     ) : null;
@@ -312,7 +312,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
             setCursor({ path, index: 0 });
           }}
           className={`inline-block ${
-            compact ? 'h-3.5 w-3.5 min-w-0 border' : 'h-7 min-w-7 border-2'
+            compact ? 'h-[1em] min-w-[0.85em] border' : 'h-[1em] min-w-[0.85em] border-2'
           } border-dashed align-middle ${
             activePath(path) ? 'border-[#0E7490] bg-[#0E7490]/10 dark:border-[#2DD4BF]' : 'border-[#8FB3B8]'
           } rounded-sm`}
@@ -321,7 +321,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
 
     return (
       <span
-        className={`inline-flex items-center ${activePath(path) ? 'rounded bg-[#0E7490]/5 dark:bg-[#14B8A6]/10' : ''}`}
+        className={`inline-flex items-center min-h-[1em] leading-none ${activePath(path) ? 'rounded bg-[#0E7490]/5 dark:bg-[#14B8A6]/10' : ''}`}
         onClick={(e) => {
           if (e.target === e.currentTarget) setCursor({ path, index: slot.length });
         }}
@@ -480,7 +480,9 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                   {isSquare ? (
                     <span aria-hidden="true" className="w-1.5 shrink-0 self-stretch border-y-[1.5px] border-l-[1.5px] border-current" />
                   ) : (
-                    <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="w-2 shrink-0 self-stretch" aria-hidden="true"><path d="M 8.5 1 Q 1.5 20 8.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
+                    <span className="relative w-[0.32em] min-w-[4px] shrink-0 self-stretch">
+                      <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible pointer-events-none" aria-hidden="true"><path d="M 8.5 1 Q 1.5 20 8.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
+                    </span>
                   )}
                   <span className="inline-flex items-center px-0.5">
                     {child(n.body, basePath)}
@@ -488,7 +490,9 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                   {isSquare ? (
                     <span aria-hidden="true" className="w-1.5 shrink-0 self-stretch border-y-[1.5px] border-r-[1.5px] border-current" />
                   ) : (
-                    <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="w-2 shrink-0 self-stretch" aria-hidden="true"><path d="M 1.5 1 Q 8.5 20 1.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
+                    <span className="relative w-[0.32em] min-w-[4px] shrink-0 self-stretch">
+                      <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible pointer-events-none" aria-hidden="true"><path d="M 1.5 1 Q 8.5 20 1.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
+                    </span>
                   )}
                 </span>
               );
@@ -657,8 +661,8 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
               const hasSup = nextNode?.type === 'sup';
               const supPath = hasSup ? [...path, `${i + 1}:body`] : [];
               view = (
-                <span onClick={target} className="inline-flex items-center font-sans not-italic">
-                  <span className="self-end inline-flex items-center">
+                <span onClick={target} className="inline-flex items-center not-italic whitespace-nowrap">
+                  <span className="self-end inline-flex items-center font-sans font-medium whitespace-nowrap">
                     <span>{n.name}</span>
                     {n.base !== undefined && (
                       <sub
@@ -679,13 +683,15 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                         e.stopPropagation();
                         setCursor({ path: supPath, index: nextNode.body.length });
                       }}
-                      className="self-start mb-[0.9em] ml-[0.05em] text-[0.68em] leading-none inline-flex items-center"
+                      className="self-start mb-[0.9em] ml-[0.05em] text-[0.68em] leading-none inline-flex items-center not-italic font-sans font-normal"
                     >
                       {child(nextNode.body, supPath, true)}
                     </span>
                   )}
                   <span className="inline-flex items-stretch mx-[1px]">
-                    <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="w-[0.35em] min-w-[6px] shrink-0 self-stretch" aria-hidden="true"><path d="M 8.5 1 Q 1.5 20 8.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
+                    <span className="relative w-[0.32em] min-w-[4px] shrink-0 self-stretch">
+                      <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible pointer-events-none" aria-hidden="true"><path d="M 8.5 1 Q 1.5 20 8.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
+                    </span>
                     <span
                       onClick={(e) => {
                         e.stopPropagation();
@@ -695,7 +701,9 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                     >
                       {child(n.arg, funcArgPath)}
                     </span>
-                    <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="w-[0.35em] min-w-[6px] shrink-0 self-stretch" aria-hidden="true"><path d="M 1.5 1 Q 8.5 20 1.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
+                    <span className="relative w-[0.32em] min-w-[4px] shrink-0 self-stretch">
+                      <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible pointer-events-none" aria-hidden="true"><path d="M 1.5 1 Q 8.5 20 1.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
+                    </span>
                   </span>
                 </span>
               );

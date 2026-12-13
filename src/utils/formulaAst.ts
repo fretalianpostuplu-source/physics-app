@@ -328,7 +328,10 @@ export function insertAt(root: Slot, cursor: Cursor, node: MathNode): Cursor {
   if (node.type === 'frac') return { path: [...cursor.path, `${at}:num`], index: 0 };
   if (node.type === 'func') return node.base !== undefined && !node.base.length ? { path: [...cursor.path, `${at}:base`], index: 0 } : { path: [...cursor.path, `${at}:arg`], index: 0 };
   if (node.type === 'sqrt') return node.index !== undefined && !node.index.length ? { path: [...cursor.path, `${at}:index`], index: 0 } : { path: [...cursor.path, `${at}:body`], index: 0 };
-  if (node.type === 'diff') return node.variable !== undefined ? { path: [...cursor.path, `${at}:variable`], index: 0 } : { path: [...cursor.path, `${at}:target`], index: 0 };
+  if (node.type === 'diff') {
+    const hasVar = node.variable !== undefined && node.variable.length > 0;
+    return hasVar ? { path: [...cursor.path, `${at}:target`], index: 0 } : { path: [...cursor.path, `${at}:variable`], index: 0 };
+  }
   if (node.type === 'integral') return { path: [...cursor.path, `${at}:target`], index: 0 };
   if (node.type === 'sum') return { path: [...cursor.path, `${at}:fromVar`], index: 0 };
   if (node.type === 'limit') return { path: [...cursor.path, `${at}:variable`], index: 0 };
@@ -343,6 +346,53 @@ function getCalculusSlotOrder(node: MathNode): string[] | null {
   if (node.type === 'sum') return ['fromVar', 'fromVal', 'top', 'target'];
   if (node.type === 'limit') return ['variable', 'to', 'target'];
   return null;
+}
+
+function isCalculusEmpty(node: MathNode): boolean {
+  if (node.type === 'diff') {
+    return !node.target.length && (node.variable === undefined || !node.variable.length);
+  }
+  if (node.type === 'integral') {
+    return !node.target.length && (node.variable === undefined || !node.variable.length);
+  }
+  if (node.type === 'sum') {
+    return !node.top.length && !node.fromVar.length && !node.fromVal.length && !node.target.length;
+  }
+  if (node.type === 'limit') {
+    return !node.variable.length && !node.to.length && !node.target.length;
+  }
+  return false;
+}
+
+function getCalculusSlots(node: MathNode): Array<{ key: string; slot: Slot }> {
+  if (node.type === 'diff') {
+    const res: Array<{ key: string; slot: Slot }> = [];
+    if (node.variable !== undefined) res.push({ key: 'variable', slot: node.variable });
+    res.push({ key: 'target', slot: node.target });
+    return res;
+  }
+  if (node.type === 'integral') {
+    const res: Array<{ key: string; slot: Slot }> = [];
+    res.push({ key: 'target', slot: node.target });
+    if (node.variable !== undefined) res.push({ key: 'variable', slot: node.variable });
+    return res;
+  }
+  if (node.type === 'sum') {
+    return [
+      { key: 'fromVar', slot: node.fromVar },
+      { key: 'fromVal', slot: node.fromVal },
+      { key: 'top', slot: node.top },
+      { key: 'target', slot: node.target },
+    ];
+  }
+  if (node.type === 'limit') {
+    return [
+      { key: 'variable', slot: node.variable },
+      { key: 'to', slot: node.to },
+      { key: 'target', slot: node.target },
+    ];
+  }
+  return [];
 }
 
 export function moveCursor(root: Slot, cursor: Cursor, direction: Direction): Cursor {
@@ -470,6 +520,16 @@ export function backspaceAt(root: Slot, cursor: Cursor): Cursor {
       return { ...cursor, index: prevIndex };
     }
 
+    if (prevNode?.type === 'diff' || prevNode?.type === 'integral' || prevNode?.type === 'sum' || prevNode?.type === 'limit') {
+      if (isCalculusEmpty(prevNode)) {
+        slot.splice(prevIndex, 1);
+        return { ...cursor, index: prevIndex };
+      }
+      const calcSlots = getCalculusSlots(prevNode);
+      const lastSlot = calcSlots[calcSlots.length - 1];
+      return { path: [...cursor.path, `${prevIndex}:${lastSlot.key}`], index: lastSlot.slot.length };
+    }
+
     if (
       prevNode?.type === 'paren' ||
       prevNode?.type === 'abs' ||
@@ -524,6 +584,22 @@ export function backspaceAt(root: Slot, cursor: Cursor): Cursor {
           return { path, index };
         }
         getSlot(root, path).splice(index, 1);
+        return { path, index };
+      }
+    }
+
+    if (parent?.type === 'diff' || parent?.type === 'integral' || parent?.type === 'sum' || parent?.type === 'limit') {
+      const calcSlots = getCalculusSlots(parent);
+      const slotIdx = calcSlots.findIndex(s => s.key === key);
+      if (slotIdx > 0) {
+        const prevSlot = calcSlots[slotIdx - 1];
+        return { path: [...path, `${index}:${prevSlot.key}`], index: prevSlot.slot.length };
+      }
+      if (slotIdx === 0) {
+        if (isCalculusEmpty(parent)) {
+          getSlot(root, path).splice(index, 1);
+          return { path, index };
+        }
         return { path, index };
       }
     }
