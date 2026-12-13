@@ -279,12 +279,16 @@ function renderNode(node: MathNode): React.ReactNode {
 
     case 'integral': {
       return (
-        <span key={node.id} className="inline-flex items-center align-middle mx-1 whitespace-nowrap">
-          <span className="font-serif text-2xl mx-0.5">∫</span>
-          <span className="inline-flex items-center px-1">
+        <span key={node.id} className="inline-flex items-stretch mx-0.5">
+          <span className="relative inline-block w-[0.65em] min-w-[10px] min-h-[1.65em] shrink-0 self-stretch mr-0.5">
+            <svg viewBox="0 0 20 60" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible pointer-events-none" aria-hidden="true">
+              <path d="M 16 7 C 14 2 11 3 10.5 12 L 9.5 48 C 9 57 6 58 4 53" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            </svg>
+          </span>
+          <span className="self-center inline-flex items-center">
             {node.target.map(n => renderNode(n))}
           </span>
-          <span className="inline-flex items-center ml-1 font-sans not-italic text-sm">
+          <span className="self-end inline-flex items-center ml-1 pb-[0.08em] text-[1em] leading-none not-italic">
             <span className="font-serif italic mr-0.5">d</span>
             <span>{node.variable ? node.variable.map(n => renderNode(n)) : 'x'}</span>
           </span>
@@ -332,18 +336,18 @@ function renderNode(node: MathNode): React.ReactNode {
     }
     case 'func': {
       return (
-        <span key={node.id} className="inline-flex items-center align-middle mx-0.5 not-italic whitespace-nowrap">
-          <span className="font-sans font-medium whitespace-nowrap">
+        <span key={node.id} className="inline-flex items-center">
+          <span className="inline-flex self-center font-sans font-medium whitespace-nowrap not-italic">
             {node.name}
+            {node.base && (
+              <sub
+                className="text-[0.68em] leading-none not-italic font-sans font-normal ml-[0.04em]"
+                style={{ verticalAlign: '-0.22em' }}
+              >
+                {node.base.map(n => renderNode(n))}
+              </sub>
+            )}
           </span>
-          {node.base && (
-            <sub
-              className="text-[0.68em] leading-none not-italic font-sans font-normal ml-[0.04em]"
-              style={{ verticalAlign: '-0.22em' }}
-            >
-              {node.base.map(n => renderNode(n))}
-            </sub>
-          )}
           <span className="font-sans not-italic ml-0.5">(</span>
           <span className="inline-flex items-center">{node.arg.map(n => renderNode(n))}</span>
           <span className="font-sans not-italic">)</span>
