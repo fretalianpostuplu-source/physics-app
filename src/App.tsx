@@ -34,9 +34,10 @@ export function App() {
   const applyTheme = useCallback((currentTheme: 'light' | 'dark') => {
     const isDark = currentTheme === 'dark';
     document.documentElement.classList.toggle('dark', isDark);
-    document.documentElement.style.colorScheme = isDark ? 'dark' : 'only light';
-    document.getElementById('meta-color-scheme')?.setAttribute('content', isDark ? 'dark' : 'only light');
+    document.documentElement.style.colorScheme = isDark ? 'dark' : 'light dark';
+    document.getElementById('meta-color-scheme')?.setAttribute('content', isDark ? 'dark' : 'light dark');
     document.documentElement.style.backgroundColor = isDark ? '#0B1517' : '#F4F7F8';
+    document.documentElement.style.color = isDark ? '#F8FAFC' : '#0F172A';
     const themeColorMeta = document.querySelector('meta[name="theme-color"]');
     if (themeColorMeta) {
       themeColorMeta.setAttribute('content', isDark ? '#0B1517' : '#F4F7F8');

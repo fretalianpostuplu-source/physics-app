@@ -2,11 +2,15 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  color-scheme: only light;
+  color-scheme: light dark;
+  background-color: #F4F7F8;
+  color: #0F172A;
 }
 
 :root.dark {
   color-scheme: dark;
+  background-color: #0B1517;
+  color: #F8FAFC;
 }
 
 @layer base {
@@ -39,5 +43,6 @@ body {
 * {
   @apply transition-colors duration-300 ease-in-out;
 }
+
 
 
