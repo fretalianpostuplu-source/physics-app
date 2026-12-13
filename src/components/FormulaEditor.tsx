@@ -276,7 +276,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
             }
             case 'frac':
               view = (
-                <span onClick={target} className="mx-1.5 px-0.5 inline-flex flex-col items-center align-middle">
+                <span onClick={target} className="mx-0.5 px-0.5 inline-flex flex-col items-center align-middle">
                   <span
                     onClick={(e) => {
                       e.stopPropagation();
@@ -302,35 +302,35 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
               const bodyPath = [...path, `${i}:body`];
               const indexPath = [...path, `${i}:index`];
               view = (
-                <span onClick={target} className="relative inline-flex items-stretch align-middle">
-                  <svg
-                    viewBox="0 0 100 100"
-                    preserveAspectRatio="none"
-                    className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M1 55 H12 L25 95 L42 5 H99"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="3"
-                      strokeLinejoin="round"
-                      strokeLinecap="round"
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  </svg>
+                <span onClick={target} className="inline-flex items-stretch ml-0.5 mr-0.5 align-middle">
                   {n.index !== undefined && (
                     <span
                       onClick={(e) => {
                         e.stopPropagation();
                         setCursor({ path: indexPath, index: n.index!.length });
                       }}
-                      className="z-10 -ml-1 self-start -translate-y-2 text-[0.65em] leading-none"
+                      className="z-10 self-start -translate-y-2 text-[0.65em] leading-none mr-[-4px]"
                     >
                       {child(n.index, indexPath, true)}
                     </span>
                   )}
-                  <span className="relative z-10 ml-[0.55em] pl-2 pr-1 pt-1 min-w-7 border-t-2 border-transparent">
+                  <svg
+                    viewBox="0 0 14 40"
+                    preserveAspectRatio="none"
+                    className="w-3 shrink-0 self-stretch pointer-events-none overflow-visible text-current"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M 1 24 L 4 24 L 7 38 L 14 1"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  </svg>
+                  <span className="inline-flex items-center border-t-[1.5px] border-current pt-0.5 pl-0.5 pr-1">
                     {child(n.body, bodyPath)}
                   </span>
                 </span>

@@ -161,7 +161,7 @@ function renderNode(node: MathNode): React.ReactNode {
       return (
         <span
           key={node.id}
-          className="inline-flex flex-col align-middle text-center mx-1.5 px-0.5 my-0.5 whitespace-nowrap"
+          className="inline-flex flex-col align-middle text-center mx-0.5 px-0.5 my-0.5 whitespace-nowrap"
         >
           <span className="border-b-[1.5px] border-current pb-1 px-1.5 flex items-center justify-center">
             {node.num.map(n => renderNode(n))}
@@ -175,12 +175,31 @@ function renderNode(node: MathNode): React.ReactNode {
 
     case 'root': {
       return (
-        <span key={node.id} className="relative inline-flex items-stretch align-middle mx-1 whitespace-nowrap">
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible text-current" aria-hidden="true">
-            <path d="M1 55 H12 L25 95 L42 5 H99" fill="none" stroke="currentColor" strokeWidth="1.8" vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />
+        <span key={node.id} className="inline-flex items-stretch ml-0.5 mr-0.5 align-middle whitespace-nowrap">
+          {node.index && (
+            <span className="z-10 self-start -translate-y-1 text-[0.65em] leading-none not-italic font-sans mr-[-4px]">
+              {node.index.length ? node.index.map(n => renderNode(n)) : <span className="inline-block h-3 w-3 rounded-sm border border-dashed border-current" />}
+            </span>
+          )}
+          <svg
+            viewBox="0 0 14 40"
+            preserveAspectRatio="none"
+            className="w-3 shrink-0 self-stretch overflow-visible text-current"
+            aria-hidden="true"
+          >
+            <path
+              d="M 1 24 L 4 24 L 7 38 L 14 1"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
           </svg>
-          {node.index && <span className="z-10 -ml-1 self-start -translate-y-1 text-[0.65em] leading-none not-italic font-sans">{node.index.length ? node.index.map(n => renderNode(n)) : <span className="inline-block h-3 w-3 rounded-sm border border-dashed border-current" />}</span>}
-          <span className="relative z-10 ml-[0.55em] pl-2 pr-1 pt-1 pb-0.5 inline-flex items-center border-t-2 border-transparent">{node.content.map(n => renderNode(n))}</span>
+          <span className="inline-flex items-center border-t-[1.5px] border-current pt-0.5 pl-0.5 pr-1">
+            {node.content.map(n => renderNode(n))}
+          </span>
         </span>
       );
     }
