@@ -110,6 +110,7 @@ export function deserializeAst(text: string): Slot {
     if (['sin', 'cos', 'tg', 'ctg', 'ln', 'lg', 'log', 'arcsin', 'arccos', 'arctg', 'arcctg', 'sinh', 'cosh', 'tanh', 'coth'].includes(t)) {
       let base: Slot | undefined;
       if (peek() === '_') { take(); if (peek() === '(') { take(); base = seq([')']); expect(')'); } else base = [atom()]; }
+      else if (t === 'log') { base = []; }
       let arg: Slot;
       if (peek() === '(') { take(); arg = seq([')']); expect(')'); } else arg = p < tokens.length ? [atom()] : [];
       return { type: 'func', name: t as FuncNode['name'], ...(base !== undefined ? { base } : {}), arg };
@@ -273,7 +274,7 @@ export function extractSymbols(nodes: Slot): Array<{ tileKey: string; node: Stor
 export function makeNode(type: 'char' | 'frac' | 'sqrt' | 'sup' | 'sub' | 'vec' | 'abs' | 'paren' | 'func' | 'diff' | 'integral' | 'sum' | 'limit', value = '□'): MathNode {
   if (type === 'char') return { type, value };
   if (type === 'frac') return { type, num: [], den: [] };
-  if (type === 'func') return { type, name: value as FuncNode['name'], arg: [] };
+  if (type === 'func') return { type, name: value as FuncNode['name'], ...(value === 'log' ? { base: [] } : {}), arg: [] };
   if (type === 'diff') return { type, target: [] };
   if (type === 'integral') return { type, target: [] };
   if (type === 'sum') return { type, top: [], fromVar: [], fromVal: [], target: [] };
@@ -316,7 +317,14 @@ export function getSlot(root: Slot, path: string[]): Slot {
 }
 
 export function insertAt(root: Slot, cursor: Cursor, node: MathNode): Cursor {
-  const slot = getSlot(root, cursor.path), at = cursor.index; slot.splice(at, 0, node);
+  const slot = getSlot(root, cursor.path), at = cursor.index;
+  if (node.type === 'sup' && at > 0 && slot[at - 1].type === 'sup') {
+    const prevSup = slot[at - 1] as SupNode;
+    prevSup.body.push(node);
+    const nestedIdx = prevSup.body.length - 1;
+    return { path: [...cursor.path, `${at - 1}:body`, `${nestedIdx}:body`], index: node.body.length };
+  }
+  slot.splice(at, 0, node);
   if (node.type === 'frac') return { path: [...cursor.path, `${at}:num`], index: 0 };
   if (node.type === 'func') return node.base !== undefined && !node.base.length ? { path: [...cursor.path, `${at}:base`], index: 0 } : { path: [...cursor.path, `${at}:arg`], index: 0 };
   if (node.type === 'sqrt') return node.index !== undefined && !node.index.length ? { path: [...cursor.path, `${at}:index`], index: 0 } : { path: [...cursor.path, `${at}:body`], index: 0 };

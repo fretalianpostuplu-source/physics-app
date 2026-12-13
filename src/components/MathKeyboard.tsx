@@ -21,7 +21,7 @@ interface PopupState {
 }
 
 const base =
-  'rounded-xl border border-[#D8ECEE] bg-white text-[#102A2E] active:bg-[#D8ECEE] dark:border-[#243D42] dark:bg-[#162629] dark:text-[#E6F4F5] dark:active:bg-[#243D42]';
+  'rounded-xl border border-[#D8ECEE] bg-white text-[#102A2E] transition-all duration-75 active:scale-[0.92] active:brightness-125 dark:active:bg-teal-500/30 active:bg-slate-300/80 active:ring-1 active:ring-teal-400/50 dark:border-[#243D42] dark:bg-[#162629] dark:text-[#E6F4F5]';
 const lowerGreek = 'αβγδεζηθικλμνξοπρστυφχψω'.split('');
 const upperGreek = 'ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ'.split('');
 
@@ -37,6 +37,7 @@ export function MathKeyboard({
   const [shift, setShift] = useState<'off' | 'once' | 'locked'>('off');
   const [popup, setPopup] = useState<PopupState | null>(null);
   const [hoveredChoice, setHoveredChoice] = useState<string | null>(null);
+  const [pressedKey, setPressedKey] = useState<string | null>(null);
 
   const lastClickTimeRef = useRef<Record<string, number>>({});
   const lastGeneralClickTimeRef = useRef<number>(0);
@@ -51,6 +52,15 @@ export function MathKeyboard({
   const sectionRef = useRef<HTMLElement | null>(null);
   const hoveredChoiceRef = useRef<string | null>(null);
   const pointerStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const pressedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const triggerPressEffect = (keyLabel: string) => {
+    setPressedKey(keyLabel);
+    if (pressedTimerRef.current) clearTimeout(pressedTimerRef.current);
+    pressedTimerRef.current = setTimeout(() => {
+      setPressedKey(null);
+    }, 110);
+  };
 
   const clearHoldTimer = () => {
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
@@ -326,14 +336,15 @@ export function MathKeyboard({
 
   insertRef.current = insert;
 
+  const isLocallyPressed = (label: string) => pressedKey === label;
+
   const key = (label: string, options: string[] = []) => (
     <button
       type="button"
       key={label}
-      onMouseDown={(e) => {
-        e.preventDefault();
-      }}
       onPointerDown={(e) => {
+        e.preventDefault();
+        triggerPressEffect(label);
         didOpenPopupRef.current = false;
         clearHoldTimer();
         pointerStartPosRef.current = { x: e.clientX, y: e.clientY };
@@ -355,10 +366,17 @@ export function MathKeyboard({
           }, 250);
         }
       }}
-      onPointerUp={() => {
+      onPointerUp={(e) => {
+        e.preventDefault();
         clearHoldTimer();
         if (!didOpenPopupRef.current) {
           popupKeyRef.current = null;
+          const now = performance.now();
+          const lastTime = lastClickTimeRef.current[label] || 0;
+          if (now - lastTime >= 60) {
+            lastClickTimeRef.current[label] = now;
+            insert(label);
+          }
         }
       }}
       onPointerLeave={() => {
@@ -369,30 +387,10 @@ export function MathKeyboard({
         didOpenPopupRef.current = false;
         closePopup();
       }}
-      onClick={(event) => {
-        event.preventDefault();
-        if (didOpenPopupRef.current) {
-          didOpenPopupRef.current = false;
-          return;
-        }
-        const now = performance.now();
-        const lastTime = lastClickTimeRef.current[label] || 0;
-        if (now - lastTime < 60) {
-          return;
-        }
-        lastClickTimeRef.current[label] = now;
-
-        if (/^[A-Za-z]$/.test(label) || /^[\p{Script=Greek}]$/u.test(label)) {
-          insert(label);
-          if (shift === 'once') setShift('off');
-          return;
-        }
-        insert(label);
-      }}
       data-popup-key={options.length > 0 ? label : undefined}
       className={`${base} touch-none relative flex min-h-10 select-none items-center justify-center px-1 text-sm font-medium ${
         /^(?:[0-9]|,|=)$/.test(label) ? 'bg-[#E7F1F2] dark:bg-[#243D42]' : ''
-      }`}
+      } ${isLocallyPressed(label) ? 'scale-[0.92] brightness-125 bg-slate-300/80 ring-1 ring-teal-400/50 dark:bg-teal-500/30' : ''}`}
     >
       {label === '□/□' ? (
         <svg viewBox="0 0 24 24" className="h-6 w-6" aria-label="Дробь">
@@ -478,11 +476,9 @@ export function MathKeyboard({
       <button
         key={label}
         type="button"
-        onMouseDown={(e) => {
-          e.preventDefault();
-        }}
         onPointerDown={(e) => {
           e.preventDefault();
+          triggerPressEffect(label);
           clearHoldTimer();
           const now = performance.now();
           if (now - lastGeneralClickTimeRef.current < 60) {
@@ -499,7 +495,8 @@ export function MathKeyboard({
             }, 400);
           }
         }}
-        onPointerUp={() => {
+        onPointerUp={(e) => {
+          e.preventDefault();
           clearHoldTimer();
         }}
         onPointerLeave={() => {
@@ -508,10 +505,7 @@ export function MathKeyboard({
         onPointerCancel={() => {
           clearHoldTimer();
         }}
-        onClick={(e) => {
-          e.preventDefault();
-        }}
-        className={`${base} flex min-h-9 items-center justify-center text-sm font-semibold`}
+        className={`${base} flex min-h-9 items-center justify-center text-sm font-semibold ${isLocallyPressed(label) ? 'scale-[0.92] brightness-125 bg-slate-300/80 ring-1 ring-teal-400/50 dark:bg-teal-500/30' : ''}`}
       >
         {label}
       </button>
@@ -567,78 +561,90 @@ export function MathKeyboard({
           <button
             key={value}
             type="button"
-            onClick={() => setTab(value)}
-            className={`rounded-full px-1 py-1.5 text-[10px] font-semibold ${
+            onPointerDown={(e) => {
+              e.preventDefault();
+              triggerPressEffect(value);
+              setTab(value);
+            }}
+            className={`rounded-full px-1 py-1.5 text-[10px] font-semibold transition-all duration-75 active:scale-[0.92] ${
               tab === value
                 ? 'bg-[#102A2E] text-white dark:bg-[#E6F4F5] dark:text-[#0B1517]'
                 : 'bg-[#E7F1F2] text-[#4F6F75] dark:bg-[#162629] dark:text-[#8FB3B8]'
-            }`}
+            } ${isLocallyPressed(value) ? 'scale-[0.92] brightness-125' : ''}`}
           >
             {names[i]}
           </button>
         ))}
       </div>
-      {tab === 'arithmetic' && (
-        <div className="grid grid-cols-6 gap-1">
-          {mathCells.map((v) => key(v, choices[v] ?? []))}
-        </div>
-      )}
-      {tab === 'functions' && grid(func, 6)}
-      {tab === 'trig' && grid(trig, 5)}
-      {tab === 'calculus' && grid(calculus, 5)}
-      {tab === 'abc' && (
-        <div className="space-y-1">
-          <div className="grid grid-cols-10 gap-1">
-            {'qwertyuiop'.split('').map((v) => key(shift !== 'off' ? v.toUpperCase() : v))}
+      <div className="min-h-[176px]">
+        {tab === 'arithmetic' && (
+          <div className="grid grid-cols-6 gap-1">
+            {mathCells.map((v) => key(v, choices[v] ?? []))}
           </div>
-          <div className="mx-auto grid w-[90%] grid-cols-9 gap-1">
-            {'asdfghjkl'.split('').map((v) => key(shift !== 'off' ? v.toUpperCase() : v))}
-          </div>
-          <div className="mx-auto grid w-[80%] grid-cols-8 gap-1">
-            <button
-              type="button"
-              onClick={toggleShift}
-              className={`${base} relative flex min-h-10 items-center justify-center px-1 text-sm font-medium ${
-                shift === 'locked'
-                  ? 'bg-[#B8E5E8] ring-2 ring-[#0E7490] dark:bg-[#164B50]'
-                  : shift === 'once'
-                    ? 'bg-[#D8ECEE] dark:bg-[#243D42]'
-                    : ''
-              }`}
-            >
-              ⇧{shift === 'locked' && <i className="absolute bottom-1 h-0.5 w-3 rounded bg-current" />}
-            </button>
-            {'zxcvbnm'.split('').map((v) => key(shift !== 'off' ? v.toUpperCase() : v))}
-          </div>
-        </div>
-      )}
-      {tab === 'greek' && (
-        <div className="space-y-1">
-          {[0, 1, 2].map((row) => (
-            <div
-              key={row}
-              className={`mx-auto grid gap-1 ${row === 2 ? 'w-[90%] grid-cols-9' : 'w-[80%] grid-cols-8'}`}
-            >
-              {row === 2 && (
-                <button
-                  type="button"
-                  onClick={toggleShift}
-                  className={`${base} relative flex min-h-10 items-center justify-center px-1 text-sm font-medium ${
-                    shift === 'locked'
-                      ? 'bg-[#B8E5E8] ring-2 ring-[#0E7490] dark:bg-[#164B50]'
-                      : shift === 'once'
-                        ? 'bg-[#D8ECEE] dark:bg-[#243D42]'
-                        : ''
-                  }`}
-                >
-                  ⇧{shift === 'locked' && <i className="absolute bottom-1 h-0.5 w-3 rounded bg-current" />}
-                </button>
-              )}
-              {(shift !== 'off' ? upperGreek : lowerGreek).slice(row * 8, row * 8 + 8).map((v) => key(v))}
+        )}
+        {tab === 'functions' && grid(func, 6)}
+        {tab === 'trig' && grid(trig, 5)}
+        {tab === 'calculus' && grid(calculus, 5)}
+        {tab === 'abc' && (
+          <div className="space-y-1">
+            <div className="grid grid-cols-10 gap-1">
+              {'qwertyuiop'.split('').map((v) => key(shift !== 'off' ? v.toUpperCase() : v))}
             </div>
-          ))}
-        </div>
-      )}
+            <div className="mx-auto grid w-[90%] grid-cols-9 gap-1">
+              {'asdfghjkl'.split('').map((v) => key(shift !== 'off' ? v.toUpperCase() : v))}
+            </div>
+            <div className="mx-auto grid w-[80%] grid-cols-8 gap-1">
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  toggleShift();
+                }}
+                className={`${base} relative flex min-h-10 items-center justify-center px-1 text-sm font-medium ${
+                  shift === 'locked'
+                    ? 'bg-[#B8E5E8] ring-2 ring-[#0E7490] dark:bg-[#164B50]'
+                    : shift === 'once'
+                      ? 'bg-[#D8ECEE] dark:bg-[#243D42]'
+                      : ''
+                }`}
+              >
+                ⇧{shift === 'locked' && <i className="absolute bottom-1 h-0.5 w-3 rounded bg-current" />}
+              </button>
+              {'zxcvbnm'.split('').map((v) => key(shift !== 'off' ? v.toUpperCase() : v))}
+            </div>
+          </div>
+        )}
+        {tab === 'greek' && (
+          <div className="space-y-1">
+            {[0, 1, 2].map((row) => (
+              <div
+                key={row}
+                className={`mx-auto grid gap-1 ${row === 2 ? 'w-[90%] grid-cols-9' : 'w-[80%] grid-cols-8'}`}
+              >
+                {row === 2 && (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      toggleShift();
+                    }}
+                    className={`${base} relative flex min-h-10 items-center justify-center px-1 text-sm font-medium ${
+                      shift === 'locked'
+                        ? 'bg-[#B8E5E8] ring-2 ring-[#0E7490] dark:bg-[#164B50]'
+                        : shift === 'once'
+                          ? 'bg-[#D8ECEE] dark:bg-[#243D42]'
+                          : ''
+                    }`}
+                  >
+                    ⇧{shift === 'locked' && <i className="absolute bottom-1 h-0.5 w-3 rounded bg-current" />}
+                  </button>
+                )}
+                {(shift !== 'off' ? upperGreek : lowerGreek).slice(row * 8, row * 8 + 8).map((v) => key(v))}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

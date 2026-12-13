@@ -347,7 +347,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
             }
             case 'frac':
               view = (
-                <span onClick={target} className="mx-0.5 px-0.5 inline-flex flex-col items-center align-middle">
+                <span onClick={target} className="mx-0.5 px-0.5 inline-flex flex-col items-center align-middle text-[0.88em]">
                   <span
                     onClick={(e) => {
                       e.stopPropagation();
@@ -363,7 +363,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                       e.stopPropagation();
                       setCursor({ path: [...path, `${i}:den`], index: n.den.length });
                     }}
-                    className="min-w-7 px-1 pt-0.5 text-center"
+                    className="min-w-7 px-1 pt-1 text-center"
                   >
                     {child(n.den, [...path, `${i}:den`])}
                   </span>
@@ -390,7 +390,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                     <svg
                       viewBox="0 0 14 40"
                       preserveAspectRatio="none"
-                      className="relative z-10 w-3 shrink-0 self-stretch mt-[0.75px] overflow-visible pointer-events-none"
+                      className="relative z-10 w-[0.55em] min-w-[8px] shrink-0 self-stretch mt-[0.75px] overflow-visible pointer-events-none"
                       aria-hidden="true"
                     >
                       <path
@@ -417,13 +417,14 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                 view = null;
                 break;
               }
+              const hasSub = prevNode?.type === 'symbol' && prevNode.sub !== undefined;
               view = (
                 <span
                   onClick={(e) => {
                     e.stopPropagation();
                     setCursor({ path: basePath, index: n.body.length });
                   }}
-                  className="inline-block self-start -mt-[0.3em] text-[0.72em] leading-none"
+                  className={hasSub ? 'self-start mb-[1.15em] ml-[0.05em] text-[0.68em] leading-none inline-flex items-center' : 'self-start mb-[0.9em] ml-[0.05em] text-[0.68em] leading-none inline-flex items-center'}
                 >
                   {child(n.body, basePath, true)}
                 </span>
@@ -437,7 +438,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                     e.stopPropagation();
                     setCursor({ path: basePath, index: n.body.length });
                   }}
-                  className="inline-block self-end -mb-[0.3em] text-[0.72em] leading-none"
+                  className="self-end ml-[0.05em] text-[0.68em] leading-none inline-flex items-center"
                 >
                   {child(n.body, basePath, true)}
                 </span>
@@ -445,9 +446,14 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
               break;
             case 'vec':
               view = (
-                <span onClick={target} className="relative inline-flex px-1">
-                  <span className="absolute -top-2 left-1/2 -translate-x-1/2 text-xs">→</span>
-                  {child(n.body, basePath)}
+                <span onClick={target} className="inline-flex flex-col items-center leading-none align-baseline px-0.5">
+                  <span aria-hidden="true" className="w-[78%] min-w-[0.95em] mb-[1px] inline-flex items-center pointer-events-none select-none">
+                    <span className="h-[1.3px] flex-1 bg-current rounded-full" />
+                    <svg viewBox="0 0 6 6" className="w-[0.35em] h-[0.35em] -ml-[2px] shrink-0 overflow-visible">
+                      <path d="M 1 0.5 L 5 3 L 1 5.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </span>
+                  <span className="inline-flex items-center">{child(n.body, basePath)}</span>
                 </span>
               );
               break;
@@ -646,41 +652,46 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
               const hasSup = nextNode?.type === 'sup';
               const supPath = hasSup ? [...path, `${i + 1}:body`] : [];
               view = (
-                <span onClick={target} className={`inline-flex items-center font-sans not-italic ${hasSup ? 'py-[0.3em]' : ''}`}>
-                  <span>{n.name}</span>
-                  {n.base !== undefined && (
-                    <span
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setCursor({ path: funcBasePath, index: n.base!.length });
-                      }}
-                      className="inline-block translate-y-[0.28em] text-[0.72em] leading-none"
-                    >
-                      {child(n.base, funcBasePath, true)}
-                    </span>
-                  )}
+                <span onClick={target} className="inline-flex items-center font-sans not-italic">
+                  <span className="self-end inline-flex items-center">
+                    <span>{n.name}</span>
+                    {n.base !== undefined && (
+                      <sub
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCursor({ path: funcBasePath, index: n.base!.length });
+                        }}
+                        className="text-[0.68em] leading-none not-italic font-sans font-normal ml-[0.04em]"
+                        style={{ verticalAlign: '-0.22em' }}
+                      >
+                        {child(n.base, funcBasePath, true)}
+                      </sub>
+                    )}
+                  </span>
                   {hasSup && nextNode && nextNode.type === 'sup' && (
                     <span
                       onClick={(e) => {
                         e.stopPropagation();
                         setCursor({ path: supPath, index: nextNode.body.length });
                       }}
-                      className="inline-block self-start -mt-[0.3em] text-[0.72em] leading-none"
+                      className="self-start mb-[0.9em] ml-[0.05em] text-[0.68em] leading-none inline-flex items-center"
                     >
                       {child(nextNode.body, supPath, true)}
                     </span>
                   )}
-                  <span className="ml-0.5">(</span>
-                  <span
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setCursor({ path: funcArgPath, index: n.arg.length });
-                    }}
-                    className="inline-flex items-center"
-                  >
-                    {child(n.arg, funcArgPath)}
+                  <span className="inline-flex items-stretch mx-[1px]">
+                    <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="w-[0.35em] min-w-[6px] shrink-0 self-stretch" aria-hidden="true"><path d="M 8.5 1 Q 1.5 20 8.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCursor({ path: funcArgPath, index: n.arg.length });
+                      }}
+                      className="inline-flex items-center px-0.5"
+                    >
+                      {child(n.arg, funcArgPath)}
+                    </span>
+                    <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="w-[0.35em] min-w-[6px] shrink-0 self-stretch" aria-hidden="true"><path d="M 1.5 1 Q 8.5 20 1.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
                   </span>
-                  <span>)</span>
                 </span>
               );
               break;

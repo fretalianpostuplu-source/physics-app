@@ -3,7 +3,7 @@ import { backspaceAt, deserializeAst, insertAt, moveCursor, serializeAst, type C
 
 interface Props { unit:string; onDone:(unit:string)=>void; onClose:()=>void }
 const units=['м','с','кг','Н','Дж','Вт','Па','А','В','Ом','Кл','Тл','Гц','рад','К','моль','Вб','Ф','Гн','эВ','к','М','мк','н','см'];
-const base='rounded-xl border border-[#D8ECEE] bg-white text-[#102A2E] active:bg-[#D8ECEE] dark:border-[#243D42] dark:bg-[#162629] dark:text-[#E6F4F5] dark:active:bg-[#243D42]';
+const base='rounded-xl border border-[#D8ECEE] bg-white text-[#102A2E] transition-all duration-75 active:scale-[0.92] active:brightness-125 dark:active:bg-teal-500/30 active:bg-slate-300/80 active:ring-1 active:ring-teal-400/50 dark:border-[#243D42] dark:bg-[#162629] dark:text-[#E6F4F5]';
 export function UnitEditorSheet({unit,onDone,onClose}:Props){
  const [ast,setAst]=useState<Slot>(()=>{try{const normalized=(!unit.includes('frac(')?unit.replace(/([^/\s]+)\/([^/\s]+)/g,'frac($1,$2)'):unit).replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+/g,value=>`^(${value.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]/g,char=>(({'⁰':'0','¹':'1','²':'2','³':'3','⁴':'4','⁵':'5','⁶':'6','⁷':'7','⁸':'8','⁹':'9','⁻':'-'} as Record<string,string>)[char]??char))})`);return deserializeAst(normalized);}catch{return unit.split('').map(value=>({type:'char' as const,value}));}});
  const [cursor,setCursor]=useState<Cursor>({path:[],index:ast.length}),[tab,setTab]=useState<'si'|'rus'|'eng'>('si'),[shift,setShift]=useState<'off'|'once'|'locked'>('off');
