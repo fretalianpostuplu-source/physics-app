@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { MathNode, FuncNode } from '../utils/formulaAst';
 
 interface Props {
@@ -15,9 +16,7 @@ type Tab = 'arithmetic' | 'functions' | 'trig' | 'calculus' | 'abc' | 'greek';
 interface PopupState {
   key: string;
   items: string[];
-  bottom: number;
-  anchorCenterX: number;
-  left: number;
+  anchorEl: HTMLElement;
 }
 
 const base =
@@ -48,7 +47,7 @@ export function MathKeyboard({
   const popupSelectionRef = useRef(false);
   const didOpenPopupRef = useRef(false);
   const insertRef = useRef<(v: string) => void>(() => {});
-  const popupRef = useRef<HTMLSpanElement | null>(null);
+  const popupRef = useRef<HTMLElement | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const hoveredChoiceRef = useRef<string | null>(null);
   const pointerStartPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -140,15 +139,15 @@ export function MathKeyboard({
 
   useLayoutEffect(() => {
     if (!popup || !popupRef.current) return;
-    const containerBox = sectionRef.current?.getBoundingClientRect();
-    const minLeft = (containerBox ? containerBox.left : 0) + 8;
-    const maxRight = (containerBox ? containerBox.right : window.innerWidth) - 8;
-    const popupWidth = popupRef.current.getBoundingClientRect().width;
-    const idealLeft = popup.anchorCenterX - popupWidth / 2;
-    const clampedLeft = Math.max(minLeft, Math.min(idealLeft, maxRight - popupWidth));
-    if (Math.abs(clampedLeft - popup.left) > 0.5) {
-      setPopup((prev) => (prev ? { ...prev, left: clampedLeft } : null));
-    }
+    const anchorRect = popup.anchorEl.getBoundingClientRect();
+    const popupRect = popupRef.current.getBoundingClientRect();
+    const idealLeft = anchorRect.left + anchorRect.width / 2 - popupRect.width / 2;
+    const left = Math.min(Math.max(8, idealLeft), window.innerWidth - popupRect.width - 8);
+    const top = Math.max(8, anchorRect.top - popupRect.height - 8);
+
+    popupRef.current.style.left = `${left}px`;
+    popupRef.current.style.top = `${top}px`;
+
     if (hoveredChoiceRef.current === null && pointerStartPosRef.current) {
       const initialChoice = pickChoiceByPointer(pointerStartPosRef.current.x, pointerStartPosRef.current.y);
       if (initialChoice) {
@@ -184,18 +183,31 @@ export function MathKeyboard({
 
     const release = (event: PointerEvent) => {
       clearHoldTimer();
-      if (!didOpenPopupRef.current) return;
-      const choice = hoveredChoiceRef.current ?? pickChoiceByPointer(event.clientX, event.clientY);
-      if (choice) {
-        choosePopupOption(choice);
-      } else {
+      setPressedKey(null);
+      if (popupOpenRef.current) {
+        const choice = hoveredChoiceRef.current ?? pickChoiceByPointer(event.clientX, event.clientY);
+        if (choice) {
+          choosePopupOption(choice);
+        } else {
+          didOpenPopupRef.current = false;
+          closePopup();
+        }
+      } else if (didOpenPopupRef.current) {
         didOpenPopupRef.current = false;
         closePopup();
       }
     };
 
-    const cancel = () => {
+    const cancel = (_event: PointerEvent) => {
       clearHoldTimer();
+      setPressedKey(null);
+      didOpenPopupRef.current = false;
+      closePopup();
+    };
+
+    const handleBlur = () => {
+      clearHoldTimer();
+      setPressedKey(null);
       didOpenPopupRef.current = false;
       closePopup();
     };
@@ -203,10 +215,12 @@ export function MathKeyboard({
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', release);
     window.addEventListener('pointercancel', cancel);
+    window.addEventListener('blur', handleBlur);
     return () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', release);
       window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('blur', handleBlur);
       clearHoldTimer();
     };
   }, []);
@@ -351,25 +365,22 @@ export function MathKeyboard({
         if (options.length) {
           popupSelectionRef.current = false;
           popupKeyRef.current = label;
-          const box = e.currentTarget.getBoundingClientRect();
-          const containerBox = sectionRef.current?.getBoundingClientRect();
-          const minLeft = (containerBox ? containerBox.left : 0) + 8;
-          const anchorCenterX = box.left + box.width / 2;
-          const bottom = window.innerHeight - box.top + 8;
+          const currentAnchor = e.currentTarget;
 
           holdTimerRef.current = setTimeout(() => {
             didOpenPopupRef.current = true;
             popupOpenRef.current = true;
             hoveredChoiceRef.current = null;
             setHoveredChoice(null);
-            setPopup({ key: label, items: options, bottom, anchorCenterX, left: minLeft });
+            setPopup({ key: label, items: options, anchorEl: currentAnchor });
           }, 250);
         }
       }}
       onPointerUp={(e) => {
         e.preventDefault();
         clearHoldTimer();
-        if (!didOpenPopupRef.current) {
+        setPressedKey(null);
+        if (!didOpenPopupRef.current && !popupOpenRef.current) {
           popupKeyRef.current = null;
           const now = performance.now();
           const lastTime = lastClickTimeRef.current[label] || 0;
@@ -384,6 +395,7 @@ export function MathKeyboard({
       }}
       onPointerCancel={() => {
         clearHoldTimer();
+        setPressedKey(null);
         didOpenPopupRef.current = false;
         closePopup();
       }}
@@ -426,46 +438,6 @@ export function MathKeyboard({
       )}
       {options.length > 0 && (
         <i className="absolute bottom-1 right-1 h-1 w-1 rounded-full bg-[#0E7490] dark:bg-[#2DD4BF]" />
-      )}
-      {popup?.key === label && (
-        <span
-          ref={popupRef}
-          data-popup-container
-          style={{
-            position: 'fixed',
-            bottom: popup.bottom,
-            left: popup.left,
-          }}
-          className="z-30 flex w-max max-w-[344px] flex-wrap items-center gap-1 rounded-xl border border-[#D8ECEE] bg-white p-1 shadow-xl dark:border-[#243D42] dark:bg-[#162629]"
-          onClick={(event) => event.stopPropagation()}
-        >
-          {popup.items.map((item) => {
-            const isHovered = hoveredChoice === item;
-            return (
-              <span
-                data-popup-choice={item}
-                key={item}
-                onPointerEnter={() => setHoveredChoice(item)}
-                onPointerDown={(event) => event.stopPropagation()}
-                onPointerUp={(event) => {
-                  event.stopPropagation();
-                  choosePopupOption(item);
-                }}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  choosePopupOption(item);
-                }}
-                className={`min-w-9 rounded-lg px-2.5 py-2 text-center text-sm font-medium transition-all duration-150 ${
-                  isHovered
-                    ? 'scale-105 bg-sky-500 text-white shadow-sm dark:bg-[#0EA5E9] dark:text-white'
-                    : 'text-[#102A2E] hover:bg-sky-500/15 dark:text-[#E6F4F5] dark:hover:bg-sky-400/20'
-                }`}
-              >
-                {item}
-              </span>
-            );
-          })}
-        </span>
       )}
     </button>
   );
@@ -645,6 +617,51 @@ export function MathKeyboard({
           </div>
         )}
       </div>
+      {popup &&
+        createPortal(
+          <span
+            ref={popupRef}
+            data-popup-container
+            style={{
+              position: 'fixed',
+              left: 0,
+              top: 0,
+            }}
+            className="fixed z-[9999] flex w-max max-w-[344px] flex-wrap items-center gap-1 rounded-xl border border-[#D8ECEE] bg-white p-1 shadow-xl dark:border-[#243D42] dark:bg-[#162629]"
+            onClick={(event) => event.stopPropagation()}
+          >
+            {popup.items.map((item) => {
+              const isHovered = hoveredChoice === item;
+              return (
+                <span
+                  data-popup-choice={item}
+                  key={item}
+                  onPointerEnter={() => {
+                    hoveredChoiceRef.current = item;
+                    setHoveredChoice(item);
+                  }}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onPointerUp={(event) => {
+                    event.stopPropagation();
+                    choosePopupOption(item);
+                  }}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    choosePopupOption(item);
+                  }}
+                  className={`min-w-9 rounded-lg px-2.5 py-2 text-center text-sm font-medium transition-all duration-150 ${
+                    isHovered
+                      ? 'scale-105 bg-sky-500 text-white shadow-sm dark:bg-[#0EA5E9] dark:text-white'
+                      : 'text-[#102A2E] hover:bg-sky-500/15 dark:text-[#E6F4F5] dark:hover:bg-sky-400/20'
+                  }`}
+                >
+                  {item}
+                </span>
+              );
+            })}
+          </span>,
+          document.body
+        )}
     </section>
   );
 }
