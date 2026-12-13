@@ -535,19 +535,35 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
               const targetPath = [...path, `${i}:target`];
               const varPath = [...path, `${i}:variable`];
               view = (
-                <span onClick={target} className="inline-flex items-center align-middle mx-1">
-                  <span className="font-serif text-2xl mx-0.5">∫</span>
+                <span onClick={target} className="inline-flex items-stretch mx-0.5">
+                  <span className="relative inline-block w-[0.65em] min-w-[10px] min-h-[1.65em] shrink-0 self-stretch mr-0.5">
+                    <svg
+                      viewBox="0 0 20 60"
+                      preserveAspectRatio="none"
+                      className="absolute inset-0 h-full w-full overflow-visible pointer-events-none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M 16 7 C 14 2 11 3 10.5 12 L 9.5 48 C 9 57 6 58 4 53"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    </svg>
+                  </span>
                   <span
                     onClick={(e) => {
                       e.stopPropagation();
                       setCursor({ path: targetPath, index: n.target.length });
                     }}
-                    className="inline-flex items-center px-1"
+                    className="self-center inline-flex items-center px-1"
                   >
                     {child(n.target, targetPath)}
                   </span>
-                  <span className="inline-flex items-center ml-1 font-sans not-italic text-sm">
-                    <span className="font-serif italic mr-0.5">d</span>
+                  <span className="self-end inline-flex items-center ml-1 pb-[0.08em] text-[1em] leading-none not-italic">
+                    <span className="mr-0.5">d</span>
                     <span
                       onClick={(e) => {
                         e.stopPropagation();
@@ -660,10 +676,11 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
               const nextNode = i + 1 < slot.length ? slot[i + 1] : undefined;
               const hasSup = nextNode?.type === 'sup';
               const supPath = hasSup ? [...path, `${i + 1}:body`] : [];
+              const hasBaseOrSup = n.base !== undefined || hasSup;
               view = (
                 <span onClick={target} className="inline-flex items-center not-italic whitespace-nowrap">
-                  <span className="self-end inline-flex items-center font-sans font-medium whitespace-nowrap">
-                    <span>{n.name}</span>
+                  <span className="inline-flex self-center font-sans font-medium whitespace-nowrap">
+                    <span className={hasBaseOrSup ? 'self-end' : ''}>{n.name}</span>
                     {n.base !== undefined && (
                       <sub
                         onClick={(e) => {
@@ -676,18 +693,18 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                         {child(n.base, funcBasePath, true)}
                       </sub>
                     )}
+                    {hasSup && nextNode && nextNode.type === 'sup' && (
+                      <span
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCursor({ path: supPath, index: nextNode.body.length });
+                        }}
+                        className="self-start mb-[0.9em] ml-[0.05em] text-[0.68em] leading-none inline-flex items-center not-italic font-sans font-normal"
+                      >
+                        {child(nextNode.body, supPath, true)}
+                      </span>
+                    )}
                   </span>
-                  {hasSup && nextNode && nextNode.type === 'sup' && (
-                    <span
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setCursor({ path: supPath, index: nextNode.body.length });
-                      }}
-                      className="self-start mb-[0.9em] ml-[0.05em] text-[0.68em] leading-none inline-flex items-center not-italic font-sans font-normal"
-                    >
-                      {child(nextNode.body, supPath, true)}
-                    </span>
-                  )}
                   <span className="inline-flex items-stretch mx-[1px]">
                     <span className="relative w-[0.32em] min-w-[4px] shrink-0 self-stretch">
                       <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible pointer-events-none" aria-hidden="true"><path d="M 8.5 1 Q 1.5 20 8.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
