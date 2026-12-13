@@ -33,7 +33,7 @@ export function MathKeyboard({
   onDivide,
 }: Props) {
   const [tab, setTab] = useState<Tab>('arithmetic');
-  const [shift, setShift] = useState<'off' | 'once' | 'locked'>('off');
+  const [shift, setShift] = useState<'off' | 'once' | 'lock'>('off');
   const [popup, setPopup] = useState<PopupState | null>(null);
   const [hoveredChoice, setHoveredChoice] = useState<string | null>(null);
   const [pressedKey, setPressedKey] = useState<string | null>(null);
@@ -231,42 +231,52 @@ export function MathKeyboard({
   const insert = (v: string) => {
     if (v === '·10ⁿ') {
       onInsertSequence([char('·'), char('1'), char('0'), { type: 'sup', body: [] }]);
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === 'd/dx') {
       onInsert({ type: 'diff', target: [], variable: [char('x')] });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === 'd/d□') {
       onInsert({ type: 'diff', target: [], variable: [] });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === '∫□dx') {
       onInsert({ type: 'integral', target: [], variable: [char('x')] });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === '∫□d□') {
       onInsert({ type: 'integral', target: [], variable: [] });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === 'Σ') {
       onInsert({ type: 'sum', top: [], fromVar: [], fromVal: [], target: [] });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === 'lim') {
       onInsert({ type: 'limit', variable: [], to: [], target: [] });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === '…') {
       onInsert({ type: 'char', value: '…' });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === '□/□') {
       onInsert({ type: 'frac', num: [], den: [] });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === '÷') {
       onDivide?.();
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === '√□' || v === '³√□' || v === 'ⁿ√□') {
@@ -275,6 +285,7 @@ export function MathKeyboard({
         ...(v === '³√□' ? { index: [char('3')] } : v === 'ⁿ√□' ? { index: [] } : {}),
         body: [],
       });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === '□²' || v === '□ⁿ' || v === '□³' || v === '□⁻¹') {
@@ -289,26 +300,32 @@ export function MathKeyboard({
                 ? [char('−'), char('1')]
                 : [],
       });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === '□ₙ') {
       onInsert({ type: 'sub', body: [] });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === '(□)') {
       onInsert({ type: 'paren', body: [] });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === '[□]') {
       onInsert({ type: 'paren', bracket: 'square', body: [] });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === '|□|') {
       onInsert({ type: 'abs', body: [] });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === '□⃗') {
       onInsert({ type: 'vec', body: [] });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (
@@ -334,6 +351,7 @@ export function MathKeyboard({
         name: v as FuncNode['name'],
         arg: [],
       });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     if (v === 'log' || v === 'log□') {
@@ -343,9 +361,11 @@ export function MathKeyboard({
         base: [],
         arg: [],
       });
+      setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
     text(v);
+    setShift((s) => (s === 'once' ? 'off' : s));
   };
 
   insertRef.current = insert;
@@ -485,7 +505,7 @@ export function MathKeyboard({
   };
 
   const toggleShift = () =>
-    setShift((current) => (current === 'off' ? 'once' : current === 'once' ? 'locked' : 'off'));
+    setShift((current) => (current === 'off' ? 'once' : current === 'once' ? 'lock' : 'off'));
 
   const grid = (items: string[], columns: number) => (
     <div style={{ gridTemplateColumns: `repeat(${columns},minmax(0,1fr))` }} className="grid gap-1">
@@ -521,8 +541,20 @@ export function MathKeyboard({
       className="w-full max-w-[360px] shrink-0 border-t border-[#D8ECEE] bg-[#F5FAFA] p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] dark:border-[#243D42] dark:bg-[#0B1517]"
     >
       <div className="mb-2 grid grid-cols-6 gap-1">
-        {service('abc', () => setTab((t) => (t === 'abc' ? 'arithmetic' : 'abc')))}
-        {service('αβγ', () => setTab((t) => (t === 'greek' ? 'arithmetic' : 'greek')))}
+        {service('abc', () =>
+          setTab((t) => {
+            const next = t === 'abc' ? 'arithmetic' : 'abc';
+            if (next === 'abc') setShift((s) => (s === 'once' ? 'off' : s));
+            return next;
+          })
+        )}
+        {service('αβγ', () =>
+          setTab((t) => {
+            const next = t === 'greek' ? 'arithmetic' : 'greek';
+            if (next === 'greek') setShift((s) => (s === 'once' ? 'off' : s));
+            return next;
+          })
+        )}
         {service('AC', onClear)}
         {service('←', () => onMove('left'))}
         {service('→', () => onMove('right'))}
@@ -573,14 +605,14 @@ export function MathKeyboard({
                   toggleShift();
                 }}
                 className={`${base} relative flex min-h-10 items-center justify-center px-1 text-sm font-medium ${
-                  shift === 'locked'
+                  shift === 'lock'
                     ? 'bg-[#B8E5E8] ring-2 ring-[#0E7490] dark:bg-[#164B50]'
                     : shift === 'once'
                       ? 'bg-[#D8ECEE] dark:bg-[#243D42]'
                       : ''
                 }`}
               >
-                ⇧{shift === 'locked' && <i className="absolute bottom-1 h-0.5 w-3 rounded bg-current" />}
+                ⇧{shift === 'lock' && <i className="absolute bottom-1 h-0.5 w-3 rounded bg-current" />}
               </button>
               {'zxcvbnm'.split('').map((v) => key(shift !== 'off' ? v.toUpperCase() : v))}
             </div>
@@ -601,14 +633,14 @@ export function MathKeyboard({
                       toggleShift();
                     }}
                     className={`${base} relative flex min-h-10 items-center justify-center px-1 text-sm font-medium ${
-                      shift === 'locked'
+                      shift === 'lock'
                         ? 'bg-[#B8E5E8] ring-2 ring-[#0E7490] dark:bg-[#164B50]'
                         : shift === 'once'
                           ? 'bg-[#D8ECEE] dark:bg-[#243D42]'
                           : ''
                     }`}
                   >
-                    ⇧{shift === 'locked' && <i className="absolute bottom-1 h-0.5 w-3 rounded bg-current" />}
+                    ⇧{shift === 'lock' && <i className="absolute bottom-1 h-0.5 w-3 rounded bg-current" />}
                   </button>
                 )}
                 {(shift !== 'off' ? upperGreek : lowerGreek).slice(row * 8, row * 8 + 8).map((v) => key(v))}
