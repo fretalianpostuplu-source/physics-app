@@ -346,6 +346,11 @@ export function MathKeyboard({
             strokeDasharray="2 1.5"
           />
         </svg>
+      ) : label === '□⃗' ? (
+        <svg viewBox="0 0 24 24" className="h-6 w-6" aria-label="Вектор">
+          <path d="M6 6h12m0 0-3-2.5M18 6l-3 2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          <rect x="7" y="11" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeDasharray="2.2 1.6" />
+        </svg>
       ) : (
         label
       )}

@@ -282,7 +282,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                       e.stopPropagation();
                       setCursor({ path: [...path, `${i}:num`], index: n.num.length });
                     }}
-                    className="min-w-7 border-b-2 border-current px-1 text-center"
+                    className="min-w-7 border-b-2 border-current px-1 pb-1 text-center"
                   >
                     {child(n.num, [...path, `${i}:num`])}
                   </span>
@@ -291,7 +291,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                       e.stopPropagation();
                       setCursor({ path: [...path, `${i}:den`], index: n.den.length });
                     }}
-                    className="min-w-7 px-1 text-center"
+                    className="min-w-7 px-1 pt-1 text-center"
                   >
                     {child(n.den, [...path, `${i}:den`])}
                   </span>
@@ -348,7 +348,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                     setCursor({ path: basePath, index: n.body.length });
                   }}
                   className={`inline-block text-[0.72em] leading-none ${
-                    n.type === 'sup' ? 'self-start -mt-1.5' : 'self-end -mb-1'
+                    n.type === 'sup' ? 'self-start -mt-1' : 'self-end -mb-1'
                   }`}
                 >
                   {child(n.body, basePath, true)}

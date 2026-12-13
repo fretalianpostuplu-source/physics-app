@@ -97,7 +97,7 @@ function renderNode(node: MathNode): React.ReactNode {
 
       const renderSup = () =>
         node.sup ? (
-          <span className="inline-block self-start -mt-1.5 text-[0.72em] leading-none not-italic font-sans font-normal ml-[0.04em]">
+          <span className="inline-block self-start -mt-1 text-[0.72em] leading-none not-italic font-sans font-normal ml-[0.04em]">
             {node.sup.map(n => renderNode(n))}
           </span>
         ) : null;
@@ -117,11 +117,11 @@ function renderNode(node: MathNode): React.ReactNode {
               {renderSup()}
             </span>
           ) : (
-            <span className="inline-flex items-center">
+            <span className={`inline-flex items-center ${node.sup ? 'pt-1.5' : ''}`}>
               {baseEl}
               {node.sub && node.sup ? (
                 <span className="inline-flex flex-col justify-center align-middle text-[0.72em] leading-[1.05] not-italic font-sans font-normal ml-[0.04em]">
-                  <span className="self-start -mt-1.5">{node.sup.map(n => renderNode(n))}</span>
+                  <span className="self-start -mt-1">{node.sup.map(n => renderNode(n))}</span>
                   <span className="self-end -mb-1">{node.sub.map(n => renderNode(n))}</span>
                 </span>
               ) : (
