@@ -417,7 +417,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                 view = null;
                 break;
               }
-              const hasSub = prevNode?.type === 'symbol' && prevNode.sub !== undefined;
+              const hasSub = false;
               view = (
                 <span
                   onClick={(e) => {
@@ -909,18 +909,8 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                     key={`${v.tileKey}-${i}`}
                     className="space-y-2 rounded-xl border border-[#D8ECEE] bg-[#EDF6F7]/60 p-3 dark:border-[#243D42] dark:bg-[#0E1A1C]/60"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <MathRenderer nodes={[v.node]} className="text-black dark:text-white" />
-                        {!v.isAuto && (
-                          <input
-                            aria-label="Обозначение величины"
-                            value={v.tileKey}
-                            onChange={(e) => patchSymbol(i, e.target.value)}
-                            className={`${inputClass} min-w-0 flex-1`}
-                          />
-                        )}
-                      </div>
+                    <div className="flex items-center justify-between">
+                      <MathRenderer nodes={[v.node]} className="text-black dark:text-white" />
                       <button
                         type="button"
                         aria-label="Удалить величину"
@@ -933,6 +923,15 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                         <Trash2 size={17} />
                       </button>
                     </div>
+                    {!v.isAuto && (
+                      <input
+                        aria-label="Обозначение величины"
+                        value={v.tileKey}
+                        onChange={(e) => patchSymbol(i, e.target.value)}
+                        className={inputClass}
+                        placeholder="Обозначение"
+                      />
+                    )}
                     <input
                       aria-label="Описание величины"
                       value={v.description}
