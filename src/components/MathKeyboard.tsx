@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { MathNode } from '../utils/formulaAst';
+import type { MathNode, FuncNode } from '../utils/formulaAst';
 
 interface Props {
   onInsert: (node: MathNode) => void;
@@ -38,18 +38,23 @@ export function MathKeyboard({
   const [popup, setPopup] = useState<PopupState | null>(null);
   const [hoveredChoice, setHoveredChoice] = useState<string | null>(null);
 
+  const lastClickTimeRef = useRef<Record<string, number>>({});
+  const lastGeneralClickTimeRef = useRef<number>(0);
+  const holdIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const didOpenPopupRef = useRef(false);
-  const popupSelectionRef = useRef(false);
   const popupKeyRef = useRef<string | null>(null);
   const popupOpenRef = useRef(false);
-  const insertRef = useRef<(value: string) => void>(() => {});
-  const sectionRef = useRef<HTMLElement | null>(null);
+  const popupSelectionRef = useRef(false);
+  const didOpenPopupRef = useRef(false);
+  const insertRef = useRef<(v: string) => void>(() => {});
   const popupRef = useRef<HTMLSpanElement | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
 
   const clearHoldTimer = () => {
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     holdTimerRef.current = null;
+    if (holdIntervalRef.current) clearInterval(holdIntervalRef.current);
+    holdIntervalRef.current = null;
   };
 
   const closePopup = () => {
@@ -193,10 +198,27 @@ export function MathKeyboard({
       onInsert({ type: 'vec', body: [] });
       return;
     }
-    if (['sin', 'cos', 'tg', 'ctg', 'ln', 'lg'].includes(v)) {
+    if (
+      [
+        'sin',
+        'cos',
+        'tg',
+        'ctg',
+        'ln',
+        'lg',
+        'arcsin',
+        'arccos',
+        'arctg',
+        'arcctg',
+        'sinh',
+        'cosh',
+        'tanh',
+        'coth',
+      ].includes(v)
+    ) {
       onInsert({
         type: 'func',
-        name: v as 'sin' | 'cos' | 'tg' | 'ctg' | 'ln' | 'lg',
+        name: v as FuncNode['name'],
         arg: [],
       });
       return;
@@ -210,6 +232,9 @@ export function MathKeyboard({
     <button
       type="button"
       key={label}
+      onMouseDown={(e) => {
+        e.preventDefault();
+      }}
       onPointerDown={(e) => {
         didOpenPopupRef.current = false;
         clearHoldTimer();
@@ -231,18 +256,32 @@ export function MathKeyboard({
         }
       }}
       onPointerUp={() => {
+        clearHoldTimer();
         if (!didOpenPopupRef.current) {
-          clearHoldTimer();
           popupKeyRef.current = null;
         }
       }}
+      onPointerLeave={() => {
+        clearHoldTimer();
+      }}
+      onPointerCancel={() => {
+        clearHoldTimer();
+        didOpenPopupRef.current = false;
+        closePopup();
+      }}
       onClick={(event) => {
+        event.preventDefault();
         if (didOpenPopupRef.current) {
-          event.preventDefault();
-          event.stopPropagation();
           didOpenPopupRef.current = false;
           return;
         }
+        const now = performance.now();
+        const lastTime = lastClickTimeRef.current[label] || 0;
+        if (now - lastTime < 60) {
+          return;
+        }
+        lastClickTimeRef.current[label] = now;
+
         if (/^[A-Za-z]$/.test(label) || /^[\p{Script=Greek}]$/u.test(label)) {
           insert(label);
           if (shift === 'once') setShift('off');
@@ -328,16 +367,51 @@ export function MathKeyboard({
     </button>
   );
 
-  const service = (label: string, action: () => void) => (
-    <button
-      key={label}
-      type="button"
-      onClick={action}
-      className={`${base} flex min-h-9 items-center justify-center text-sm font-semibold`}
-    >
-      {label}
-    </button>
-  );
+  const service = (label: string, action: () => void) => {
+    const isHoldable = label === '⌫' || label === '←' || label === '→';
+    return (
+      <button
+        key={label}
+        type="button"
+        onMouseDown={(e) => {
+          e.preventDefault();
+        }}
+        onPointerDown={(e) => {
+          e.preventDefault();
+          clearHoldTimer();
+          const now = performance.now();
+          if (now - lastGeneralClickTimeRef.current < 60) {
+            return;
+          }
+          lastGeneralClickTimeRef.current = now;
+          action();
+
+          if (isHoldable) {
+            holdTimerRef.current = setTimeout(() => {
+              holdIntervalRef.current = setInterval(() => {
+                action();
+              }, 100);
+            }, 400);
+          }
+        }}
+        onPointerUp={() => {
+          clearHoldTimer();
+        }}
+        onPointerLeave={() => {
+          clearHoldTimer();
+        }}
+        onPointerCancel={() => {
+          clearHoldTimer();
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+        }}
+        className={`${base} flex min-h-9 items-center justify-center text-sm font-semibold`}
+      >
+        {label}
+      </button>
+    );
+  };
 
   const toggleShift = () =>
     setShift((current) => (current === 'off' ? 'once' : current === 'once' ? 'locked' : 'off'));

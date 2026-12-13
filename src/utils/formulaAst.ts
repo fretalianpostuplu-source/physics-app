@@ -1,8 +1,7 @@
 import type { MathNode as StoredNode } from '../types/models';
 export type Slot = MathNode[];
-export type MathNode = CharNode | FuncNode | FracNode | SqrtNode | SupNode | SubNode | VecNode | AbsNode | ParenNode;
 export interface CharNode { type: 'char'; value: string }
-export interface FuncNode { type: 'func'; name: 'sin'|'cos'|'tg'|'ctg'|'ln'|'lg'|'log'; base?: Slot; arg: Slot }
+export interface FuncNode { type: 'func'; name: 'sin' | 'cos' | 'tg' | 'ctg' | 'ln' | 'lg' | 'log' | 'arcsin' | 'arccos' | 'arctg' | 'arcctg' | 'sinh' | 'cosh' | 'tanh' | 'coth'; base?: Slot; arg: Slot }
 export interface FracNode { type: 'frac'; num: Slot; den: Slot }
 export interface SqrtNode { type: 'sqrt'; body: Slot; index?: Slot }
 export interface SupNode { type: 'sup'; body: Slot }
@@ -10,8 +9,27 @@ export interface SubNode { type: 'sub'; body: Slot }
 export interface VecNode { type: 'vec'; body: Slot }
 export interface AbsNode { type: 'abs'; body: Slot }
 export interface ParenNode { type: 'paren'; body: Slot }
+export interface DiffNode { type: 'diff'; target: Slot; variable?: Slot }
+export interface IntegralNode { type: 'integral'; target: Slot; variable?: Slot }
+export interface SumNode { type: 'sum'; top: Slot; fromVar: Slot; fromVal: Slot; target: Slot; symbol?: '=' | '→' }
+export interface LimitNode { type: 'limit'; variable: Slot; to: Slot; target: Slot }
+
+export type MathNode =
+  | CharNode
+  | FuncNode
+  | FracNode
+  | SqrtNode
+  | SupNode
+  | SubNode
+  | VecNode
+  | AbsNode
+  | ParenNode
+  | DiffNode
+  | IntegralNode
+  | SumNode
+  | LimitNode;
 export interface Cursor { path: string[]; index: number }
-export type Direction = 'left'|'right'|'up'|'down';
+export type Direction = 'left' | 'right' | 'up' | 'down';
 
 export function serializeAst(nodes: Slot): string {
   return nodes.map(n => {
@@ -25,38 +43,77 @@ export function serializeAst(nodes: Slot): string {
       case 'vec': return `vec(${serializeAst(n.body)})`;
       case 'abs': return `abs(${serializeAst(n.body)})`;
       case 'paren': return `(${serializeAst(n.body)})`;
+      case 'diff': return n.variable !== undefined ? `diff(${serializeAst(n.target)},${serializeAst(n.variable)})` : `diff(${serializeAst(n.target)})`;
+      case 'integral': return n.variable !== undefined ? `int(${serializeAst(n.target)},${serializeAst(n.variable)})` : `int(${serializeAst(n.target)})`;
+      case 'sum': return `sum(${serializeAst(n.top)},${serializeAst(n.fromVar)},${serializeAst(n.fromVal)},${serializeAst(n.target)})`;
+      case 'limit': return `lim(${serializeAst(n.variable)},${serializeAst(n.to)},${serializeAst(n.target)})`;
     }
   }).join('');
 }
 
-const aliases: Record<string,string> = { alpha:'α',beta:'β',gamma:'γ',Delta:'Δ',epsilon:'ε',eta:'η',lambda:'λ',mu:'μ',nu:'ν',pi:'π',rho:'ρ',sigma:'σ',tau:'τ',phi:'φ',omega:'ω',Omega:'Ω' };
-const tokenRegex = /(?:lambda|alpha|beta|gamma|Delta|epsilon|eta|nu|mu|pi|rho|sigma|tau|phi|omega|Omega|frac|sqrt|root|vec|abs|sin|cos|ctg|tg|log|ln|lg|\d+(?:\.\d+)?|[A-Za-z]|[\p{Script=Greek}]|[\p{Script=Cyrillic}]|[\s=+\-−·*,/^_()\[\]|±∞√°%])/gu;
+const aliases: Record<string, string> = { alpha: 'α', beta: 'β', gamma: 'γ', Delta: 'Δ', epsilon: 'ε', eta: 'η', lambda: 'λ', mu: 'μ', nu: 'ν', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', phi: 'φ', omega: 'ω', Omega: 'Ω' };
+const tokenRegex = /(?:lambda|alpha|beta|gamma|Delta|epsilon|eta|nu|mu|pi|rho|sigma|tau|phi|omega|Omega|frac|sqrt|root|vec|abs|arcsin|arccos|arcctg|arctg|sinh|cosh|tanh|coth|sin|cos|ctg|tg|log|ln|lg|diff|integral|int|limit|lim|sum|\d+(?:\.\d+)?|[A-Za-z]|[\p{Script=Greek}]|[\p{Script=Cyrillic}]|[\s=+\-−·*,/^_()\[\]|±∞√°%→])/gu;
 
 export function deserializeAst(text: string): Slot {
-  const tokens: string[]=[]; let end=0;
-  for (const m of text.matchAll(tokenRegex)) { if(text.slice(end,m.index).trim()) throw new Error('Неизвестный символ формулы'); tokens.push(m[0]); end=(m.index??0)+m[0].length; }
-  if(text.slice(end).trim()) throw new Error('Неизвестный символ формулы');
-  let p=0; const peek=()=>tokens[p]; const take=()=>tokens[p++];
-  const expect=(s:string)=>{if(take()!==s) throw new Error(`Ожидался символ ${s}`);};
-  const seq=(stops:string[]=[]):Slot=>{ const a:Slot=[]; while(p<tokens.length&&!stops.includes(peek())) { const t=take();
-    if(['=','+','-','−','·',','].includes(t)){a.push({type:'char',value:t});continue;}
-    if(t==='^'||t==='_'){let body:Slot;if(peek()==='('){take();body=seq([')']);expect(')');}else body=[atom(take())];a.push({type:t==='^'?'sup':'sub',body});continue;}
-    p--; a.push(atom());
-  } return a; };
-  const atom=(given?:string):MathNode=>{const t=given??take();
-    if(t==='frac'){expect('(');const num=seq([',']);expect(',');const den=seq([')']);expect(')');return{type:'frac',num,den};}
-    if(t==='root'){expect('(');const index=seq([',']);expect(',');const body=seq([')']);expect(')');return{type:'sqrt',index,body};}
-    if(t==='sqrt'||t==='√'){let index:Slot|undefined;if(peek()==='['){take();index=seq([']']);expect(']');}if(peek()==='('){take();const body=seq([')']);expect(')');return{type:'sqrt',...(index!==undefined?{index}:{}),body};}return{type:'sqrt',...(index!==undefined?{index}:{}),body:[atom()]};}
-    if(t==='vec'||t==='abs'){expect('(');const body=seq([')']);expect(')');return{type:t,body} as VecNode|AbsNode;}
-    if(t==='('){const body=seq([')']);expect(')');return{type:'paren',body};}
-    if(['sin','cos','tg','ctg','ln','lg','log'].includes(t)){
-      let base:Slot|undefined;
-      if(peek()==='_'){take();if(peek()==='('){take();base=seq([')']);expect(')');}else base=[atom()];}
-      let arg:Slot;
-      if(peek()==='('){take();arg=seq([')']);expect(')');}else arg=p<tokens.length?[atom()]:[];
-      return{type:'func',name:t as FuncNode['name'],...(base!==undefined?{base}:{}),arg};
+  const tokens: string[] = []; let end = 0;
+  for (const m of text.matchAll(tokenRegex)) { if (text.slice(end, m.index).trim()) throw new Error('Неизвестный символ формулы'); tokens.push(m[0]); end = (m.index ?? 0) + m[0].length; }
+  if (text.slice(end).trim()) throw new Error('Неизвестный символ формулы');
+  let p = 0; const peek = () => tokens[p]; const take = () => tokens[p++];
+  const expect = (s: string) => { if (take() !== s) throw new Error(`Ожидался символ ${s}`); };
+  const seq = (stops: string[] = []): Slot => {
+    const a: Slot = []; while (p < tokens.length && !stops.includes(peek())) {
+      const t = take();
+      if (['=', '+', '-', '−', '·', ','].includes(t)) { a.push({ type: 'char', value: t }); continue; }
+      if (t === '^' || t === '_') { let body: Slot; if (peek() === '(') { take(); body = seq([')']); expect(')'); } else body = [atom(take())]; a.push({ type: t === '^' ? 'sup' : 'sub', body }); continue; }
+      p--; a.push(atom());
+    } return a;
+  };
+  const atom = (given?: string): MathNode => {
+    const t = given ?? take();
+    if (t === 'frac') { expect('('); const num = seq([',']); expect(','); const den = seq([')']); expect(')'); return { type: 'frac', num, den }; }
+    if (t === 'root') { expect('('); const index = seq([',']); expect(','); const body = seq([')']); expect(')'); return { type: 'sqrt', index, body }; }
+    if (t === 'sqrt' || t === '√') { let index: Slot | undefined; if (peek() === '[') { take(); index = seq([']']); expect(']'); } if (peek() === '(') { take(); const body = seq([')']); expect(')'); return { type: 'sqrt', ...(index !== undefined ? { index } : {}), body }; } return { type: 'sqrt', ...(index !== undefined ? { index } : {}), body: [atom()] }; }
+    if (t === 'diff') {
+      expect('(');
+      const target = seq([',', ')']);
+      let variable: Slot | undefined;
+      if (peek() === ',') { take(); variable = seq([')']); }
+      expect(')');
+      return { type: 'diff', target, ...(variable !== undefined ? { variable } : {}) };
     }
-    return{type:'char',value:aliases[t]??t};
+    if (t === 'integral' || t === 'int') {
+      expect('(');
+      const target = seq([',', ')']);
+      let variable: Slot | undefined;
+      if (peek() === ',') { take(); variable = seq([')']); }
+      expect(')');
+      return { type: 'integral', target, ...(variable !== undefined ? { variable } : {}) };
+    }
+    if (t === 'sum') {
+      expect('(');
+      const top = seq([',']); expect(',');
+      const fromVar = seq([',']); expect(',');
+      const fromVal = seq([',']); expect(',');
+      const target = seq([')']); expect(')');
+      return { type: 'sum', top, fromVar, fromVal, target };
+    }
+    if (t === 'limit' || t === 'lim') {
+      expect('(');
+      const variable = seq([',']); expect(',');
+      const to = seq([',']); expect(',');
+      const target = seq([')']); expect(')');
+      return { type: 'limit', variable, to, target };
+    }
+    if (t === 'vec' || t === 'abs') { expect('('); const body = seq([')']); expect(')'); return { type: t, body } as VecNode | AbsNode; }
+    if (t === '(') { const body = seq([')']); expect(')'); return { type: 'paren', body }; }
+    if (['sin', 'cos', 'tg', 'ctg', 'ln', 'lg', 'log', 'arcsin', 'arccos', 'arctg', 'arcctg', 'sinh', 'cosh', 'tanh', 'coth'].includes(t)) {
+      let base: Slot | undefined;
+      if (peek() === '_') { take(); if (peek() === '(') { take(); base = seq([')']); expect(')'); } else base = [atom()]; }
+      let arg: Slot;
+      if (peek() === '(') { take(); arg = seq([')']); expect(')'); } else arg = p < tokens.length ? [atom()] : [];
+      return { type: 'func', name: t as FuncNode['name'], ...(base !== undefined ? { base } : {}), arg };
+    }
+    return { type: 'char', value: aliases[t] ?? t };
   };
   return seq();
 }
@@ -71,11 +128,37 @@ export function fromMathNodes(nodes: StoredNode[]): Slot {
       if (n.abs) out.push({ type: 'abs', body });
       else if (n.vector) out.push({ type: 'vec', body });
       else out.push(...body);
-    } else if (n.type === 'operator') out.push({ type: 'char', value: n.value === '-' ? '−' : n.value });
-    else if (n.type === 'fraction') out.push({ type: 'frac', num: fromMathNodes(n.num), den: fromMathNodes(n.den) });
-    else if (n.type === 'root') out.push({ type: 'sqrt', ...(n.index ? { index: fromMathNodes(n.index) } : {}), body: fromMathNodes(n.content) });
-    else if (n.type === 'parens') out.push(n.kind === 'abs' ? { type: 'abs', body: fromMathNodes(n.content) } : { type: 'paren', body: fromMathNodes(n.content) });
-    else out.push({ type: 'func', name: (['sin','cos','tg','ctg','ln','lg','log'].includes(n.name) ? n.name : 'ln') as FuncNode['name'], ...(n.base ? { base: fromMathNodes(n.base) } : {}), arg: fromMathNodes(n.arg) });
+    } else if (n.type === 'operator') {
+      out.push({ type: 'char', value: n.value === '-' ? '−' : n.value });
+    } else if (n.type === 'fraction') {
+      out.push({ type: 'frac', num: fromMathNodes(n.num), den: fromMathNodes(n.den) });
+    } else if (n.type === 'root') {
+      out.push({ type: 'sqrt', ...(n.index ? { index: fromMathNodes(n.index) } : {}), body: fromMathNodes(n.content) });
+    } else if (n.type === 'parens') {
+      out.push(n.kind === 'abs' ? { type: 'abs', body: fromMathNodes(n.content) } : { type: 'paren', body: fromMathNodes(n.content) });
+    } else if (n.type === 'func') {
+      out.push({
+        type: 'func',
+        name: (['sin', 'cos', 'tg', 'ctg', 'ln', 'lg', 'log', 'arcsin', 'arccos', 'arctg', 'arcctg', 'sinh', 'cosh', 'tanh', 'coth'].includes(n.name) ? n.name : 'ln') as FuncNode['name'],
+        ...(n.base ? { base: fromMathNodes(n.base) } : {}),
+        arg: fromMathNodes(n.arg),
+      });
+    } else if (n.type === 'diff') {
+      out.push({ type: 'diff', target: fromMathNodes(n.target), ...(n.variable ? { variable: fromMathNodes(n.variable) } : {}) });
+    } else if (n.type === 'integral') {
+      out.push({ type: 'integral', target: fromMathNodes(n.target), ...(n.variable ? { variable: fromMathNodes(n.variable) } : {}) });
+    } else if (n.type === 'sum') {
+      out.push({
+        type: 'sum',
+        top: fromMathNodes(n.top),
+        fromVar: fromMathNodes(n.fromVar),
+        fromVal: fromMathNodes(n.fromVal),
+        target: fromMathNodes(n.target),
+        ...(n.symbol ? { symbol: n.symbol } : {}),
+      });
+    } else if (n.type === 'limit') {
+      out.push({ type: 'limit', variable: fromMathNodes(n.variable), to: fromMathNodes(n.to), target: fromMathNodes(n.target) });
+    }
   }
   return out;
 }
@@ -85,22 +168,53 @@ const nodeId = () => `visual_${Math.random().toString(36).slice(2, 9)}`;
 function toStored(nodes: Slot): StoredNode[] {
   const out: StoredNode[] = [];
   for (const n of nodes) {
-    if(n.type==='char') {
-      if(['=','+','−','-','·','±'].includes(n.value)) out.push({id:nodeId(),type:'operator',value:(n.value==='−'?'-':n.value) as '+'|'-'|'±'|'·'|'='});
-      else out.push({id:nodeId(),type:'symbol',base:n.value});
-    } else if(n.type==='frac') out.push({id:nodeId(),type:'fraction',num:toStored(n.num),den:toStored(n.den)});
-    else if(n.type==='sqrt') out.push({id:nodeId(),type:'root',...(n.index!==undefined?{index:toStored(n.index)}:{}),content:toStored(n.body)});
-    else if(n.type==='paren') out.push({id:nodeId(),type:'parens',kind:'round',content:toStored(n.body)});
-    else if(n.type==='abs') out.push({id:nodeId(),type:'parens',kind:'abs',content:toStored(n.body)});
-    else if(n.type==='func') out.push({id:nodeId(),type:'func',name:n.name,...(n.base!==undefined?{base:toStored(n.base)}:{}),arg:toStored(n.arg)});
-    else if(n.type==='vec') {const body=toStored(n.body);if(body[0]?.type==='symbol')out.push({...body[0],vector:true});else out.push({id:nodeId(),type:'parens',kind:'round',content:body});}
-    else {const prev=out[out.length-1];if(prev?.type==='symbol')prev[n.type==='sup'?'sup':'sub']=toStored(n.body);else out.push({id:nodeId(),type:'parens',kind:'round',content:[],sup:toStored(n.body)});}
+    if (n.type === 'char') {
+      if (['=', '+', '−', '-', '·', '±'].includes(n.value)) {
+        out.push({ id: nodeId(), type: 'operator', value: (n.value === '−' ? '-' : n.value) as '+' | '-' | '±' | '·' | '=' });
+      } else {
+        out.push({ id: nodeId(), type: 'symbol', base: n.value });
+      }
+    } else if (n.type === 'frac') {
+      out.push({ id: nodeId(), type: 'fraction', num: toStored(n.num), den: toStored(n.den) });
+    } else if (n.type === 'sqrt') {
+      out.push({ id: nodeId(), type: 'root', ...(n.index !== undefined ? { index: toStored(n.index) } : {}), content: toStored(n.body) });
+    } else if (n.type === 'paren') {
+      out.push({ id: nodeId(), type: 'parens', kind: 'round', content: toStored(n.body) });
+    } else if (n.type === 'abs') {
+      out.push({ id: nodeId(), type: 'parens', kind: 'abs', content: toStored(n.body) });
+    } else if (n.type === 'func') {
+      out.push({ id: nodeId(), type: 'func', name: n.name, ...(n.base !== undefined ? { base: toStored(n.base) } : {}), arg: toStored(n.arg) });
+    } else if (n.type === 'diff') {
+      out.push({ id: nodeId(), type: 'diff', target: toStored(n.target), ...(n.variable !== undefined ? { variable: toStored(n.variable) } : {}) });
+    } else if (n.type === 'integral') {
+      out.push({ id: nodeId(), type: 'integral', target: toStored(n.target), ...(n.variable !== undefined ? { variable: toStored(n.variable) } : {}) });
+    } else if (n.type === 'sum') {
+      out.push({
+        id: nodeId(),
+        type: 'sum',
+        top: toStored(n.top),
+        fromVar: toStored(n.fromVar),
+        fromVal: toStored(n.fromVal),
+        target: toStored(n.target),
+        ...(n.symbol !== undefined ? { symbol: n.symbol } : {}),
+      });
+    } else if (n.type === 'limit') {
+      out.push({ id: nodeId(), type: 'limit', variable: toStored(n.variable), to: toStored(n.to), target: toStored(n.target) });
+    } else if (n.type === 'vec') {
+      const body = toStored(n.body);
+      if (body[0]?.type === 'symbol') out.push({ ...body[0], vector: true });
+      else out.push({ id: nodeId(), type: 'parens', kind: 'round', content: body });
+    } else if (n.type === 'sup' || n.type === 'sub') {
+      const prev = out[out.length - 1];
+      if (prev?.type === 'symbol') prev[n.type === 'sup' ? 'sup' : 'sub'] = toStored(n.body);
+      else out.push({ id: nodeId(), type: 'parens', kind: 'round', content: [], [n.type === 'sup' ? 'sup' : 'sub']: toStored(n.body) });
+    }
   }
   return out;
 }
 
 export function toMathNodes(nodes: Slot): StoredNode[] { return toStored(nodes); }
-export function splitEquation(nodes: Slot): Slot[] { const parts:Slot[]=[[]]; for(const n of nodes) n.type==='char'&&n.value==='='?parts.push([]):parts[parts.length-1].push(n); return parts; }
+export function splitEquation(nodes: Slot): Slot[] { const parts: Slot[] = [[]]; for (const n of nodes) n.type === 'char' && n.value === '=' ? parts.push([]) : parts[parts.length - 1].push(n); return parts; }
 
 export function normalizeSymbolKey(raw: string): string {
   let s = raw.trim();
@@ -116,128 +230,254 @@ function isPureNumericSlot(slot: Slot): boolean {
   return slot.length > 0 && slot.every(n => n.type === 'char' && /^[0-9.,+\-−]$/.test(n.value));
 }
 
-export function extractSymbols(nodes: Slot): Array<{tileKey:string;node:StoredNode}> {
-  const found=new Map<string,{tileKey:string;node:StoredNode}>();
-  const add=(tileKey:string,node:StoredNode)=>{if(tileKey&&!found.has(tileKey))found.set(tileKey,{tileKey,node});};
-  const walk=(slot:Slot, vector=false)=>{
-    for(let i=0;i<slot.length;i++){
-      const n=slot[i];
-      if(n.type==='char'){
-        if(['=','+','−','-','·','±',','].includes(n.value)||/^[0-9]$/.test(n.value))continue;
-        const subs:SubNode[]=[];
-        while(slot[i+1]?.type==='sub'){
-          const next=slot[++i];
-          if(next.type==='sub')subs.push(next);
+export function extractSymbols(nodes: Slot): Array<{ tileKey: string; node: StoredNode }> {
+  const found = new Map<string, { tileKey: string; node: StoredNode }>();
+  const add = (tileKey: string, node: StoredNode) => { if (tileKey && !found.has(tileKey)) found.set(tileKey, { tileKey, node }); };
+  const walk = (slot: Slot, vector = false) => {
+    for (let i = 0; i < slot.length; i++) {
+      const n = slot[i];
+      if (n.type === 'char') {
+        if (['=', '+', '−', '-', '·', '±', ','].includes(n.value) || /^[0-9]$/.test(n.value)) continue;
+        const subs: SubNode[] = [];
+        while (slot[i + 1]?.type === 'sub') {
+          const next = slot[++i];
+          if (next.type === 'sub') subs.push(next);
         }
-        const node=toStored([{type:'char',value:n.value},...subs])[0];
-        const subSuffix=subs.map(s=>`_${serializeAst(s.body)}`).join('');
-        if(vector&&node?.type==='symbol')add(`vec(${n.value}${subSuffix})`,{...node,vector:true});
-        else if(!vector&&node?.type==='symbol')add(`${n.value}${subSuffix}`,node);
-      } else if(n.type==='frac'){walk(n.num);walk(n.den);}
-      else if(n.type==='func'){if(n.base&&!isPureNumericSlot(n.base))walk(n.base);walk(n.arg);}
-      else if(n.type==='vec')walk(n.body,true);
-      else if(n.type==='abs')walk(n.body,vector);
-      else if(n.type==='paren')walk(n.body,vector);
-      else if(n.type==='sqrt'){if(n.index&&!isPureNumericSlot(n.index))walk(n.index);walk(n.body);}
-      else if(n.type==='sup'){if(!isPureNumericSlot(n.body))walk(n.body);}
-      else if(n.type==='sub')walk(n.body);
+        const node = toStored([{ type: 'char', value: n.value }, ...subs])[0];
+        const subSuffix = subs.map(s => `_${serializeAst(s.body)}`).join('');
+        if (vector && node?.type === 'symbol') add(`vec(${n.value}${subSuffix})`, { ...node, vector: true });
+        else if (!vector && node?.type === 'symbol') add(`${n.value}${subSuffix}`, node);
+      } else if (n.type === 'frac') { walk(n.num); walk(n.den); }
+      else if (n.type === 'func') { if (n.base && !isPureNumericSlot(n.base)) walk(n.base); walk(n.arg); }
+      else if (n.type === 'diff') { walk(n.target); if (n.variable) walk(n.variable); }
+      else if (n.type === 'integral') { walk(n.target); if (n.variable) walk(n.variable); }
+      else if (n.type === 'sum') { walk(n.top); walk(n.fromVar); walk(n.fromVal); walk(n.target); }
+      else if (n.type === 'limit') { walk(n.variable); walk(n.to); walk(n.target); }
+      else if (n.type === 'vec') walk(n.body, true);
+      else if (n.type === 'abs') walk(n.body, vector);
+      else if (n.type === 'paren') walk(n.body, vector);
+      else if (n.type === 'sqrt') { if (n.index && !isPureNumericSlot(n.index)) walk(n.index); walk(n.body); }
+      else if (n.type === 'sup') { if (!isPureNumericSlot(n.body)) walk(n.body); }
+      else if (n.type === 'sub') walk(n.body);
     }
   };
   walk(nodes);
   return [...found.values()];
 }
 
-export function makeNode(type:'char'|'frac'|'sqrt'|'sup'|'sub'|'vec'|'abs'|'paren'|'func',value='□'):MathNode {
-  if(type==='char')return{type,value};if(type==='frac')return{type,num:[],den:[]};if(type==='func')return{type,name:value as FuncNode['name'],arg:[]};return{type,body:[]} as Exclude<MathNode,CharNode|FracNode|FuncNode>;
+export function makeNode(type: 'char' | 'frac' | 'sqrt' | 'sup' | 'sub' | 'vec' | 'abs' | 'paren' | 'func' | 'diff' | 'integral' | 'sum' | 'limit', value = '□'): MathNode {
+  if (type === 'char') return { type, value };
+  if (type === 'frac') return { type, num: [], den: [] };
+  if (type === 'func') return { type, name: value as FuncNode['name'], arg: [] };
+  if (type === 'diff') return { type, target: [] };
+  if (type === 'integral') return { type, target: [] };
+  if (type === 'sum') return { type, top: [], fromVar: [], fromVal: [], target: [] };
+  if (type === 'limit') return { type, variable: [], to: [], target: [] };
+  return { type, body: [] } as Exclude<MathNode, CharNode | FracNode | FuncNode | DiffNode | IntegralNode | SumNode | LimitNode>;
 }
 
-export function hasEmptySlot(nodes:Slot):boolean {
-  return nodes.some(n=>n.type==='char'&&n.value==='□'||n.type==='frac'&&(!n.num.length||!n.den.length||hasEmptySlot(n.num)||hasEmptySlot(n.den))||n.type==='func'&&((n.base!==undefined&&(!n.base.length||hasEmptySlot(n.base)))||!n.arg.length||hasEmptySlot(n.arg))||n.type==='sqrt'&&((n.index!==undefined&&(!n.index.length||hasEmptySlot(n.index)))||!n.body.length||hasEmptySlot(n.body))||('body' in n&&n.type!=='sqrt'&&(!n.body.length||hasEmptySlot(n.body))));
+export function hasEmptySlot(nodes: Slot): boolean {
+  return nodes.some(n => {
+    if (n.type === 'char') return n.value === '□';
+    if (n.type === 'frac') return !n.num.length || !n.den.length || hasEmptySlot(n.num) || hasEmptySlot(n.den);
+    if (n.type === 'func') return (n.base !== undefined && (!n.base.length || hasEmptySlot(n.base))) || !n.arg.length || hasEmptySlot(n.arg);
+    if (n.type === 'sqrt') return (n.index !== undefined && (!n.index.length || hasEmptySlot(n.index))) || !n.body.length || hasEmptySlot(n.body);
+    if (n.type === 'diff') return !n.target.length || hasEmptySlot(n.target) || (n.variable !== undefined && (!n.variable.length || hasEmptySlot(n.variable)));
+    if (n.type === 'integral') return !n.target.length || hasEmptySlot(n.target) || (n.variable !== undefined && (!n.variable.length || hasEmptySlot(n.variable)));
+    if (n.type === 'sum') return !n.top.length || hasEmptySlot(n.top) || !n.fromVar.length || hasEmptySlot(n.fromVar) || !n.fromVal.length || hasEmptySlot(n.fromVal) || !n.target.length || hasEmptySlot(n.target);
+    if (n.type === 'limit') return !n.variable.length || hasEmptySlot(n.variable) || !n.to.length || hasEmptySlot(n.to) || !n.target.length || hasEmptySlot(n.target);
+    if ('body' in n) return !n.body.length || hasEmptySlot(n.body);
+    return false;
+  });
 }
 
-export function getSlot(root:Slot,path:string[]):Slot {
-  let slot=root;for(const part of path){const [raw,key]=part.split(':');const n=slot[Number(raw)];if(!n)return slot;
-    if(n.type==='frac')slot=key==='num'?n.num:n.den;else if(n.type==='func')slot=key==='base'?(n.base??[]):n.arg;else if(n.type==='sqrt')slot=key==='index'?(n.index??[]):n.body;else if(n.type==='sup'||n.type==='sub'||n.type==='vec'||n.type==='abs'||n.type==='paren')slot=n.body;
-  }return slot;
-}
-
-export function insertAt(root:Slot,cursor:Cursor,node:MathNode):Cursor {
-  const slot=getSlot(root,cursor.path),at=cursor.index;slot.splice(at,0,node);
-  if(node.type==='frac')return{path:[...cursor.path,`${at}:num`],index:0};
-  if(node.type==='func')return node.base!==undefined&&!node.base.length?{path:[...cursor.path,`${at}:base`],index:0}:{path:[...cursor.path,`${at}:arg`],index:0};
-  if(node.type==='sqrt')return node.index!==undefined&&!node.index.length?{path:[...cursor.path,`${at}:index`],index:0}:{path:[...cursor.path,`${at}:body`],index:0};
-  if(node.type==='sup'&&node.body.length>0)return{...cursor,index:at+1};
-  if(node.type==='sup'||node.type==='sub'||node.type==='vec'||node.type==='abs'||node.type==='paren')return{path:[...cursor.path,`${at}:body`],index:0};
-  return{...cursor,index:at+1};
-}
-
-export function moveCursor(root:Slot,cursor:Cursor,direction:Direction):Cursor {
-  const slot=getSlot(root,cursor.path);
-  if(direction==='up'||direction==='down'){
-    const last=cursor.path.at(-1);if(last){const [raw]=last.split(':');const i=Number(raw);const parent=getSlot(root,cursor.path.slice(0,-1))[i];
-      if(parent?.type==='frac'){const key=direction==='up'?'num':'den';const target=parent[key];return{path:[...cursor.path.slice(0,-1),`${i}:${key}`],index:target.length};}}
+export function getSlot(root: Slot, path: string[]): Slot {
+  let slot = root;
+  for (const part of path) {
+    const [raw, key] = part.split(':');
+    const n = slot[Number(raw)];
+    if (!n) return slot;
+    if (n.type === 'frac') slot = key === 'num' ? n.num : n.den;
+    else if (n.type === 'func') slot = key === 'base' ? (n.base ?? []) : n.arg;
+    else if (n.type === 'sqrt') slot = key === 'index' ? (n.index ?? []) : n.body;
+    else if (n.type === 'diff') slot = key === 'variable' ? (n.variable ?? []) : n.target;
+    else if (n.type === 'integral') slot = key === 'variable' ? (n.variable ?? []) : n.target;
+    else if (n.type === 'sum') slot = key === 'top' ? n.top : key === 'fromVar' ? n.fromVar : key === 'fromVal' ? n.fromVal : n.target;
+    else if (n.type === 'limit') slot = key === 'variable' ? n.variable : key === 'to' ? n.to : n.target;
+    else if ('body' in n) slot = n.body;
   }
-  const parentPath=cursor.path.slice(0,-1),lastPath=cursor.path.at(-1),[parentRaw,parentKey]=lastPath?.split(':')??[];
-  if(lastPath&&parentRaw!==undefined){
-    const parent=getSlot(root,parentPath)[Number(parentRaw)];
-    if(parent?.type==='sqrt'){
-      if(direction==='left'&&cursor.index===0)return{path:parentPath,index:Number(parentRaw)};
-      if(direction==='right'&&parentKey==='index'&&parent.index!==undefined&&cursor.index>=parent.index.length)return{path:[...parentPath,`${parentRaw}:body`],index:0};
-      if(direction==='right'&&parentKey==='body'&&cursor.index>=parent.body.length)return{path:parentPath,index:Number(parentRaw)+1};
-    } else if(parent?.type==='func'){
-      if(direction==='left'&&parentKey==='base'&&cursor.index===0)return{path:parentPath,index:Number(parentRaw)};
-      if(direction==='right'&&parentKey==='base'&&parent.base!==undefined&&cursor.index>=parent.base.length)return{path:[...parentPath,`${parentRaw}:arg`],index:0};
-      if(direction==='left'&&parentKey==='arg'&&cursor.index===0)return parent.base!==undefined?{path:[...parentPath,`${parentRaw}:base`],index:parent.base.length}:{path:parentPath,index:Number(parentRaw)};
-      if(direction==='right'&&parentKey==='arg'&&cursor.index>=parent.arg.length)return{path:parentPath,index:Number(parentRaw)+1};
-    } else if(parent?.type==='frac'){
-      if(direction==='right'&&parentKey==='num'&&cursor.index>=parent.num.length)return{path:[...parentPath,`${parentRaw}:den`],index:0};
-      if(direction==='left'&&parentKey==='den'&&cursor.index===0)return{path:[...parentPath,`${parentRaw}:num`],index:parent.num.length};
-      if(direction==='left'&&parentKey==='num'&&cursor.index===0)return{path:parentPath,index:Number(parentRaw)};
-      if(direction==='right'&&parentKey==='den'&&cursor.index>=parent.den.length)return{path:parentPath,index:Number(parentRaw)+1};
+  return slot;
+}
+
+export function insertAt(root: Slot, cursor: Cursor, node: MathNode): Cursor {
+  const slot = getSlot(root, cursor.path), at = cursor.index; slot.splice(at, 0, node);
+  if (node.type === 'frac') return { path: [...cursor.path, `${at}:num`], index: 0 };
+  if (node.type === 'func') return node.base !== undefined && !node.base.length ? { path: [...cursor.path, `${at}:base`], index: 0 } : { path: [...cursor.path, `${at}:arg`], index: 0 };
+  if (node.type === 'sqrt') return node.index !== undefined && !node.index.length ? { path: [...cursor.path, `${at}:index`], index: 0 } : { path: [...cursor.path, `${at}:body`], index: 0 };
+  if (node.type === 'diff') return node.variable !== undefined ? { path: [...cursor.path, `${at}:variable`], index: 0 } : { path: [...cursor.path, `${at}:target`], index: 0 };
+  if (node.type === 'integral') return { path: [...cursor.path, `${at}:target`], index: 0 };
+  if (node.type === 'sum') return { path: [...cursor.path, `${at}:fromVar`], index: 0 };
+  if (node.type === 'limit') return { path: [...cursor.path, `${at}:variable`], index: 0 };
+  if (node.type === 'sup' && node.body.length > 0) return { ...cursor, index: at + 1 };
+  if (node.type === 'sup' || node.type === 'sub' || node.type === 'vec' || node.type === 'abs' || node.type === 'paren') return { path: [...cursor.path, `${at}:body`], index: 0 };
+  return { ...cursor, index: at + 1 };
+}
+
+export function moveCursor(root: Slot, cursor: Cursor, direction: Direction): Cursor {
+  const slot = getSlot(root, cursor.path);
+  if (direction === 'up' || direction === 'down') {
+    const last = cursor.path.at(-1); if (last) {
+      const [raw] = last.split(':'); const i = Number(raw); const parent = getSlot(root, cursor.path.slice(0, -1))[i];
+      if (parent?.type === 'frac') { const key = direction === 'up' ? 'num' : 'den'; const target = parent[key]; return { path: [...cursor.path.slice(0, -1), `${i}:${key}`], index: target.length }; }
     }
   }
-  if(lastPath&&parentRaw!==undefined&&direction==='left'&&cursor.index===0){const i=Number(parentRaw),parent=getSlot(root,parentPath)[i];if(parent&&parent.type!=='frac'&&parent.type!=='func')return{path:parentPath,index:i};}
-  if(lastPath&&parentRaw!==undefined&&direction==='right'){const i=Number(parentRaw),parent=getSlot(root,parentPath)[i];const child=parent&&'body' in parent?parent.body:undefined;if(parent&&parent.type!=='frac'&&parent.type!=='sqrt'&&parent.type!=='func'&&child&&cursor.index>=child.length)return{path:parentPath,index:i+1};}
-  if(direction==='left'&&cursor.index>0){const i=cursor.index-1,n=slot[i];
-    if(n?.type==='frac')return{path:[...cursor.path,`${i}:den`],index:n.den.length};
-    if(n?.type==='func')return{path:[...cursor.path,`${i}:arg`],index:n.arg.length};
-    if(n?.type==='sqrt')return n.index!==undefined?{path:[...cursor.path,`${i}:index`],index:n.index.length}:{path:[...cursor.path,`${i}:body`],index:n.body.length};
-    if(n?.type==='sup'||n?.type==='sub'||n?.type==='vec'||n?.type==='abs'||n?.type==='paren')return{path:[...cursor.path,`${i}:body`],index:n.body.length};
-    return{...cursor,index:i};
+  const parentPath = cursor.path.slice(0, -1), lastPath = cursor.path.at(-1), [parentRaw, parentKey] = lastPath?.split(':') ?? [];
+  if (lastPath && parentRaw !== undefined) {
+    const parent = getSlot(root, parentPath)[Number(parentRaw)];
+    if (parent?.type === 'sqrt') {
+      if (direction === 'left' && cursor.index === 0) return { path: parentPath, index: Number(parentRaw) };
+      if (direction === 'right' && parentKey === 'index' && parent.index !== undefined && cursor.index >= parent.index.length) return { path: [...parentPath, `${parentRaw}:body`], index: 0 };
+      if (direction === 'right' && parentKey === 'body' && cursor.index >= parent.body.length) return { path: parentPath, index: Number(parentRaw) + 1 };
+    } else if (parent?.type === 'func') {
+      if (direction === 'left' && parentKey === 'base' && cursor.index === 0) return { path: parentPath, index: Number(parentRaw) };
+      if (direction === 'right' && parentKey === 'base' && parent.base !== undefined && cursor.index >= parent.base.length) return { path: [...parentPath, `${parentRaw}:arg`], index: 0 };
+      if (direction === 'left' && parentKey === 'arg' && cursor.index === 0) return parent.base !== undefined ? { path: [...parentPath, `${parentRaw}:base`], index: parent.base.length } : { path: parentPath, index: Number(parentRaw) };
+      if (direction === 'right' && parentKey === 'arg' && cursor.index >= parent.arg.length) return { path: parentPath, index: Number(parentRaw) + 1 };
+    } else if (parent?.type === 'frac') {
+      if (direction === 'right' && parentKey === 'num' && cursor.index >= parent.num.length) return { path: [...parentPath, `${parentRaw}:den`], index: 0 };
+      if (direction === 'left' && parentKey === 'den' && cursor.index === 0) return { path: [...parentPath, `${parentRaw}:num`], index: parent.num.length };
+      if (direction === 'left' && parentKey === 'num' && cursor.index === 0) return { path: parentPath, index: Number(parentRaw) };
+      if (direction === 'right' && parentKey === 'den' && cursor.index >= parent.den.length) return { path: parentPath, index: Number(parentRaw) + 1 };
+    }
   }
-  if(direction==='right'&&cursor.index<slot.length){const i=cursor.index,n=slot[i];
-    if(n?.type==='frac')return{path:[...cursor.path,`${i}:num`],index:0};
-    if(n?.type==='func')return n.base!==undefined?{path:[...cursor.path,`${i}:base`],index:0}:{path:[...cursor.path,`${i}:arg`],index:0};
-    if(n?.type==='sqrt')return n.index!==undefined?{path:[...cursor.path,`${i}:index`],index:0}:{path:[...cursor.path,`${i}:body`],index:0};
-    if(n?.type==='sup'||n?.type==='sub'||n?.type==='vec'||n?.type==='abs'||n?.type==='paren')return{path:[...cursor.path,`${i}:body`],index:0};
-    return{...cursor,index:i+1};
+  if (lastPath && parentRaw !== undefined && direction === 'left' && cursor.index === 0) { const i = Number(parentRaw), parent = getSlot(root, parentPath)[i]; if (parent && parent.type !== 'frac' && parent.type !== 'func') return { path: parentPath, index: i }; }
+  if (lastPath && parentRaw !== undefined && direction === 'right') { const i = Number(parentRaw), parent = getSlot(root, parentPath)[i]; const child = parent && 'body' in parent ? parent.body : undefined; if (parent && parent.type !== 'frac' && parent.type !== 'sqrt' && parent.type !== 'func' && child && cursor.index >= child.length) return { path: parentPath, index: i + 1 }; }
+  if (direction === 'left' && cursor.index > 0) {
+    const i = cursor.index - 1, n = slot[i];
+    if (n?.type === 'frac') return { path: [...cursor.path, `${i}:den`], index: n.den.length };
+    if (n?.type === 'func') return { path: [...cursor.path, `${i}:arg`], index: n.arg.length };
+    if (n?.type === 'sqrt') return n.index !== undefined ? { path: [...cursor.path, `${i}:index`], index: n.index.length } : { path: [...cursor.path, `${i}:body`], index: n.body.length };
+    if (n?.type === 'sup' || n?.type === 'sub' || n?.type === 'vec' || n?.type === 'abs' || n?.type === 'paren') return { path: [...cursor.path, `${i}:body`], index: n.body.length };
+    return { ...cursor, index: i };
   }
-  if(cursor.path.length){const index=Number(parentRaw);return{path:parentPath,index:direction==='left'?index:index+1};}return cursor;
+  if (direction === 'right' && cursor.index < slot.length) {
+    const i = cursor.index, n = slot[i];
+    if (n?.type === 'frac') return { path: [...cursor.path, `${i}:num`], index: 0 };
+    if (n?.type === 'func') return n.base !== undefined ? { path: [...cursor.path, `${i}:base`], index: 0 } : { path: [...cursor.path, `${i}:arg`], index: 0 };
+    if (n?.type === 'sqrt') return n.index !== undefined ? { path: [...cursor.path, `${i}:index`], index: 0 } : { path: [...cursor.path, `${i}:body`], index: 0 };
+    if (n?.type === 'sup' || n?.type === 'sub' || n?.type === 'vec' || n?.type === 'abs' || n?.type === 'paren') return { path: [...cursor.path, `${i}:body`], index: 0 };
+    return { ...cursor, index: i + 1 };
+  }
+  if (cursor.path.length) { const index = Number(parentRaw); return { path: parentPath, index: direction === 'left' ? index : index + 1 }; } return cursor;
 }
 
-export function backspaceAt(root:Slot,cursor:Cursor):Cursor {
-  const slot=getSlot(root,cursor.path);
-  const enterFraction=(path:string[],index:number,node:FracNode):Cursor=>{
-    if(!node.num.length&&!node.den.length){getSlot(root,path).splice(index,1);return{path,index};}
-    const key=node.den.length?'den':'num';const target=node[key];
-    const nestedIndex=target.length-1,nested=target[nestedIndex];
-    if(nested?.type==='frac')return enterFraction([...path,`${index}:${key}`],nestedIndex,nested);
-    return{path:[...path,`${index}:${key}`],index:target.length};
+export function backspaceAt(root: Slot, cursor: Cursor): Cursor {
+  const slot = getSlot(root, cursor.path);
+
+  const enterFraction = (path: string[], index: number, node: FracNode): Cursor => {
+    if (!node.num.length && !node.den.length) {
+      getSlot(root, path).splice(index, 1);
+      return { path, index };
+    }
+    const key = node.den.length ? 'den' : 'num';
+    const target = node[key];
+    const nestedIndex = target.length - 1;
+    const nested = target[nestedIndex];
+    if (nested?.type === 'frac') return enterFraction([...path, `${index}:${key}`], nestedIndex, nested);
+    return { path: [...path, `${index}:${key}`], index: target.length };
   };
-  if(cursor.index>0&&slot[cursor.index-1]?.type==='frac')return enterFraction(cursor.path,cursor.index-1,slot[cursor.index-1] as FracNode);
-  if(cursor.index>0){slot.splice(cursor.index-1,1);return{...cursor,index:cursor.index-1};}
-  if(cursor.path.length){const path=cursor.path.slice(0,-1),[raw,key]=cursor.path.at(-1)!.split(':'),index=Number(raw),parent=getSlot(root,path)[index];
-    if(parent?.type==='frac'&&(key==='num'||key==='den')){
-      if(!parent.num.length&&!parent.den.length){getSlot(root,path).splice(index,1);return{path,index};}
-      if(key==='den'&&!parent.den.length&&parent.num.length)return{path:[...path,`${index}:num`],index:parent.num.length};
-      if(key==='num'&&!parent.num.length&&parent.den.length)return{path:[...path,`${index}:den`],index:parent.den.length};
+
+  if (cursor.index > 0) {
+    const prevIndex = cursor.index - 1;
+    const prevNode = slot[prevIndex];
+
+    if (prevNode?.type === 'frac') {
+      return enterFraction(cursor.path, prevIndex, prevNode);
+    }
+
+    if (prevNode?.type === 'func') {
+      if (prevNode.arg.length > 0) {
+        return { path: [...cursor.path, `${prevIndex}:arg`], index: prevNode.arg.length };
+      }
+      if (prevNode.base && prevNode.base.length > 0) {
+        return { path: [...cursor.path, `${prevIndex}:base`], index: prevNode.base.length };
+      }
+      slot.splice(prevIndex, 1);
+      return { ...cursor, index: prevIndex };
+    }
+
+    if (prevNode?.type === 'sqrt') {
+      if (prevNode.body.length > 0) {
+        return { path: [...cursor.path, `${prevIndex}:body`], index: prevNode.body.length };
+      }
+      if (prevNode.index && prevNode.index.length > 0) {
+        return { path: [...cursor.path, `${prevIndex}:index`], index: prevNode.index.length };
+      }
+      slot.splice(prevIndex, 1);
+      return { ...cursor, index: prevIndex };
+    }
+
+    if (
+      prevNode?.type === 'paren' ||
+      prevNode?.type === 'abs' ||
+      prevNode?.type === 'vec' ||
+      prevNode?.type === 'sup' ||
+      prevNode?.type === 'sub'
+    ) {
+      if (prevNode.body.length > 0) {
+        return { path: [...cursor.path, `${prevIndex}:body`], index: prevNode.body.length };
+      }
+      slot.splice(prevIndex, 1);
+      return { ...cursor, index: prevIndex };
+    }
+
+    slot.splice(prevIndex, 1);
+    return { ...cursor, index: prevIndex };
+  }
+
+  if (cursor.path.length > 0) {
+    const path = cursor.path.slice(0, -1);
+    const last = cursor.path.at(-1)!;
+    const [raw, key] = last.split(':');
+    const index = Number(raw);
+    const parent = getSlot(root, path)[index];
+
+    if (parent?.type === 'frac' && (key === 'num' || key === 'den')) {
+      if (!parent.num.length && !parent.den.length) {
+        getSlot(root, path).splice(index, 1);
+        return { path, index };
+      }
+      if (key === 'den' && !parent.den.length && parent.num.length)
+        return { path: [...path, `${index}:num`], index: parent.num.length };
+      if (key === 'num' && !parent.num.length && parent.den.length)
+        return { path: [...path, `${index}:den`], index: parent.den.length };
       return cursor;
     }
-    if(parent?.type==='func'&&parent.base!==undefined){
-      if(!parent.base.length&&!parent.arg.length){getSlot(root,path).splice(index,1);return{path,index};}
-      if(key==='arg'&&!parent.arg.length&&parent.base.length)return{path:[...path,`${index}:base`],index:parent.base.length};
-      if(key==='base'&&!parent.base.length&&parent.arg.length)return{path:[...path,`${index}:arg`],index:parent.arg.length};
-      return cursor;
+
+    if (parent?.type === 'func') {
+      if (key === 'arg') {
+        if (parent.arg.length > 0) {
+          return { path, index };
+        }
+        if (parent.base !== undefined) {
+          return { path: [...path, `${index}:base`], index: parent.base.length };
+        }
+        getSlot(root, path).splice(index, 1);
+        return { path, index };
+      }
+      if (key === 'base') {
+        const hasSymbols = (parent.base?.length ?? 0) > 0 || parent.arg.length > 0;
+        if (hasSymbols) {
+          return { path, index };
+        }
+        getSlot(root, path).splice(index, 1);
+        return { path, index };
+      }
     }
-    getSlot(root,path).splice(index,1);return{path,index};}return cursor;
+
+    getSlot(root, path).splice(index, 1);
+    return { path, index };
+  }
+
+  return cursor;
 }

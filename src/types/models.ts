@@ -1,4 +1,14 @@
-export type MathNodeType = 'symbol' | 'operator' | 'fraction' | 'root' | 'parens' | 'func';
+export type MathNodeType =
+  | 'symbol'
+  | 'operator'
+  | 'fraction'
+  | 'root'
+  | 'parens'
+  | 'func'
+  | 'diff'
+  | 'integral'
+  | 'sum'
+  | 'limit';
 
 export interface MathSymbolNode {
   id: string;
@@ -46,13 +56,49 @@ export interface MathFuncNode {
   arg: MathNode[];
 }
 
+export interface MathDiffNode {
+  id: string;
+  type: 'diff';
+  target: MathNode[];
+  variable?: MathNode[];
+}
+
+export interface MathIntegralNode {
+  id: string;
+  type: 'integral';
+  target: MathNode[];
+  variable?: MathNode[];
+}
+
+export interface MathSumNode {
+  id: string;
+  type: 'sum';
+  top: MathNode[];
+  fromVar: MathNode[];
+  fromVal: MathNode[];
+  target: MathNode[];
+  symbol?: '=' | '→';
+}
+
+export interface MathLimitNode {
+  id: string;
+  type: 'limit';
+  variable: MathNode[];
+  to: MathNode[];
+  target: MathNode[];
+}
+
 export type MathNode =
   | MathSymbolNode
   | MathOperatorNode
   | MathFractionNode
   | MathRootNode
   | MathParensNode
-  | MathFuncNode;
+  | MathFuncNode
+  | MathDiffNode
+  | MathIntegralNode
+  | MathSumNode
+  | MathLimitNode;
 
 export interface Folder {
   id: string;

@@ -58,14 +58,24 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
     formula
       ? [
           ...fromMathNodes(formula.lhs),
-          { type: 'char', value: '=' },
+          { type: 'char' as const, value: '=' },
           ...formula.rhsParts.flatMap((part, i) =>
-            i ? [{ type: 'char', value: '=' } as VisualNode, ...fromMathNodes(part)] : fromMathNodes(part),
+            i ? [{ type: 'char' as const, value: '=' } as VisualNode, ...fromMathNodes(part)] : fromMathNodes(part),
           ),
         ]
       : [],
   );
   const [cursor, setCursor] = useState<Cursor>({ path: [], index: 0 });
+  const astRef = useRef(ast);
+  const cursorRef = useRef(cursor);
+
+  useEffect(() => {
+    astRef.current = ast;
+  }, [ast]);
+
+  useEffect(() => {
+    cursorRef.current = cursor;
+  }, [cursor]);
   const [tab, setTab] = useState<'formula' | 'description'>('formula');
   const [title, setTitle] = useState(formula?.title ?? '');
   const [folderId, setFolderId] = useState(formula?.folderId ?? defaultFolderId ?? '');
@@ -124,45 +134,73 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
     );
   }, [tab, ast, variables]);
 
-  const clone = (value: Slot): Slot => JSON.parse(JSON.stringify(value)) as Slot;
-  const insert = (node: VisualNode) =>
-    setAst((prev) => {
-      const next = clone(prev);
-      setCursor(insertAt(next, cursor, node));
-      return next;
-    });
-  const insertSequence = (nodes: VisualNode[]) =>
-    setAst((prev) => {
-      const next = clone(prev);
-      let nextCursor = cursor;
-      for (const node of nodes) nextCursor = insertAt(next, nextCursor, node);
-      setCursor(nextCursor);
-      return next;
-    });
-  const insertDivision = () =>
-    setAst((prev) => {
-      const next = clone(prev);
-      const slot = getSlot(next, cursor.path);
-      const index = cursor.index;
-      const previous = index > 0 ? slot[index - 1] : undefined;
-      const fraction: VisualNode = { type: 'frac', num: previous ? [previous] : [], den: [] };
-      if (previous) slot.splice(index - 1, 1, fraction);
-      else slot.splice(index, 0, fraction);
-      setCursor({ path: [...cursor.path, `${previous ? index - 1 : index}:den`], index: 0 });
-      return next;
-    });
-  const move = (direction: 'left' | 'right' | 'up' | 'down') =>
-    setCursor((c) => moveCursor(ast, c, direction));
-  const erase = () =>
-    setAst((prev) => {
-      const next = clone(prev);
-      setCursor(backspaceAt(next, cursor));
-      return next;
-    });
+  const clone = (value: Slot): Slot => structuredClone(value) as Slot;
+  const insert = (node: VisualNode) => {
+    const next = clone(astRef.current);
+    const nextCursor = insertAt(next, cursorRef.current, node);
+    astRef.current = next;
+    cursorRef.current = nextCursor;
+    setAst(next);
+    setCursor(nextCursor);
+  };
+  const insertSequence = (nodes: VisualNode[]) => {
+    const next = clone(astRef.current);
+    let nextCursor = cursorRef.current;
+    for (const node of nodes) nextCursor = insertAt(next, nextCursor, node);
+    astRef.current = next;
+    cursorRef.current = nextCursor;
+    setAst(next);
+    setCursor(nextCursor);
+  };
+  const insertDivision = () => {
+    const next = clone(astRef.current);
+    const slot = getSlot(next, cursorRef.current.path);
+    const index = cursorRef.current.index;
+    const previous = index > 0 ? slot[index - 1] : undefined;
+    const fraction: VisualNode = { type: 'frac', num: previous ? [previous] : [], den: [] };
+    if (previous) slot.splice(index - 1, 1, fraction);
+    else slot.splice(index, 0, fraction);
+    const nextCursor = { path: [...cursorRef.current.path, `${previous ? index - 1 : index}:den`], index: 0 };
+    astRef.current = next;
+    cursorRef.current = nextCursor;
+    setAst(next);
+    setCursor(nextCursor);
+  };
+  const move = (direction: 'left' | 'right' | 'up' | 'down') => {
+    const nextCursor = moveCursor(astRef.current, cursorRef.current, direction);
+    cursorRef.current = nextCursor;
+    setCursor(nextCursor);
+  };
+  const erase = () => {
+    const next = clone(astRef.current);
+    const nextCursor = backspaceAt(next, cursorRef.current);
+    astRef.current = next;
+    cursorRef.current = nextCursor;
+    setAst(next);
+    setCursor(nextCursor);
+  };
+
+  useEffect(() => {
+    if (formula) {
+      const initialAst = [
+        ...fromMathNodes(formula.lhs),
+        { type: 'char' as const, value: '=' },
+        ...formula.rhsParts.flatMap((part, i) =>
+          i ? [{ type: 'char' as const, value: '=' } as VisualNode, ...fromMathNodes(part)] : fromMathNodes(part),
+        ),
+      ];
+      setAst(initialAst);
+      astRef.current = initialAst;
+      const initialCursor = { path: [], index: 0 };
+      setCursor(initialCursor);
+      cursorRef.current = initialCursor;
+    }
+  }, [formula?.id]);
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (active.current !== 'formula') return;
+      if (event.repeat) return;
       if (
         event.key === 'ArrowLeft' ||
         event.key === 'ArrowRight' ||
@@ -174,14 +212,14 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
       } else if (event.key === 'Backspace') {
         event.preventDefault();
         erase();
-      } else if (event.key.length === 1) {
+      } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
         insert({ type: 'char', value: event.key === '-' ? '−' : event.key });
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  });
+  }, []);
 
   const activePath = (path: string[]) => path.join('/') === cursor.path.join('/');
   const caret = (path: string[], index: number, compact = false) =>
