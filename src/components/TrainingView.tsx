@@ -152,6 +152,9 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const [deckSize, setDeckSize] = useState<number>(0);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [roundKey, setRoundKey] = useState(0);
+  const prebuiltRoundRef = useRef<number | null>(null);
+  const roundKeyRef = useRef<number>(roundKey);
+  roundKeyRef.current = roundKey;
   const [cardPhase, setCardPhase] = useState<CardPhase>('idle');
 
   // Загрузка или инициализация сессии при изменении выбранных формул
@@ -309,6 +312,10 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   }, []);
 
   useEffect(() => {
+    if (prebuiltRoundRef.current === roundKey) {
+      prebuiltRoundRef.current = null;
+      return;
+    }
     if (!currentId) {
       setPuzzle(null);
       return;
@@ -430,15 +437,35 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         }
         queueRef.current = nextQueue;
         setDeckSize(nextQueue.length);
-        const nextCurrentId = nextQueue[0] ?? null;
-        setCurrentId(nextCurrentId);
+        const nextId = nextQueue[0] ?? null;
+        const nextRound = roundKeyRef.current + 1;
+        prebuiltRoundRef.current = nextRound;
+        if (nextId) {
+          const nextF = formulaByIdRef.current.get(nextId);
+          if (nextF) {
+            const p = buildFormulaPuzzle(nextF, allFormulasRef.current, 12);
+            setPuzzle(p);
+          } else {
+            setPuzzle(null);
+          }
+        } else {
+          setPuzzle(null);
+        }
+        setPlaced({});
+        setWrongSlotIds(new Set());
+        setStatus('idle');
+        setFlipped(false);
+        dragRef.current = null;
+        setDragging(null);
+        setHoveredSlotId(null);
+        setCurrentId(nextId);
         setCardPhase('entering');
-        setRoundKey((k) => k + 1);
+        setRoundKey(nextRound);
 
         saveActiveSession({
           formulaIds: formulas.map((f) => f.id),
           queue: nextQueue,
-          currentId: nextCurrentId,
+          currentId: nextId,
           masteryMap: currentMasteryMap,
           pendingStats: pendingStatsRef.current,
           hasProgress: hasProgressRef.current,
@@ -449,7 +476,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           const finalSession: ActiveTrainingSession = {
             formulaIds: formulas.map((f) => f.id),
             queue: nextQueue,
-            currentId: nextCurrentId,
+            currentId: nextId,
             masteryMap: currentMasteryMap,
             pendingStats: pendingStatsRef.current,
             hasProgress: hasProgressRef.current,
@@ -924,7 +951,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
 
         return (
           <div
-            key={index}
+            key={node.slotId}
             className={cls}
             data-slot-id={node.slotId}
             onPointerDown={(e) => {
@@ -1091,6 +1118,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           {/* Обёртка анимации колоды */}
           <div style={deckMotionStyle}>
             <div
+              key={`${currentFormula.id}-${roundKey}`}
               className={`relative w-full grid ${status === 'wrong' ? 'cursor-pointer' : ''}`}
               style={{ perspective: '1200px' }}
               onClick={() => {
