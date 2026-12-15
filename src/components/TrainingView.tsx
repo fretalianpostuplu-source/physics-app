@@ -47,7 +47,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     return () => mq.removeEventListener('change', h);
   }, []);
 
-  const tileBg = isDark ? 'bg-[#1B2E32] border-[#2C484E] text-[#E6F4F5]' : 'bg-[#F4FAFB] border-[#CBE3E6] text-[#102A2E]';
+  const tileBg = 'bg-[#F2F9FA] border border-[#C5E2E6] text-[#102A2E] shadow-xs dark:bg-[#1B2E32] dark:border-[#2C484E] dark:text-[#E6F4F5]';
 
   const formulaById = useMemo(
     () => new Map(formulas.map((f) => [f.id, f])),
@@ -275,20 +275,29 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       if (n.type === 'char') return <span key={i}>{n.value}</span>;
       if (n.type === 'sub')
         return (
-          <span key={i} style={{ fontSize: '0.7em', verticalAlign: '0.6em' }}>
+          <sub key={i} className="text-[0.68em] leading-none align-baseline relative top-[0.28em]">
             {renderTileNodes(n.body)}
-          </span>
+          </sub>
         );
       if (n.type === 'sup')
         return (
-          <span key={i} style={{ fontSize: '0.7em', verticalAlign: '-0.6em' }}>
+          <sup key={i} className="text-[0.68em] leading-none align-baseline relative -top-[0.42em]">
             {renderTileNodes(n.body)}
-          </span>
+          </sup>
         );
       return <span key={i}>?</span>;
     });
   };
 
+
+  const slotTileFont = (tile: TokenTile): string => {
+    const keyLen = tile.key.replace(/\s/g, '').length;
+    const hasFunc = tile.nodes.some((n) => n.type === 'func');
+    let font = 'text-[15px] leading-none font-serif';
+    if (keyLen === 3) font = 'text-[13px] leading-none font-serif';
+    if (keyLen >= 4 || hasFunc) font = 'text-[11px] leading-none tracking-tight font-serif';
+    return font;
+  };
 
   const renderSkeleton = (node: SkeletonNode, index: number) => {
     switch (node.type) {
@@ -332,7 +341,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         const isWrong = wrongSlotIds.has(node.slotId) && status !== 'idle';
         const isCorrect = status === 'correct';
         let cls =
-          'min-w-[40px] min-h-[40px] px-2 rounded-xl border-2 flex items-center justify-center transition-colors';
+          'min-w-[42px] h-[42px] px-2 rounded-xl border-2 inline-flex items-center justify-center align-middle transition-colors';
         if (isCorrect) cls += ' border-emerald-500 bg-emerald-500/15';
         else if (isWrong) cls += ' border-rose-500 bg-rose-500/15';
         else if (isDraggingOver)
@@ -370,7 +379,9 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             }}
           >
             {tile ? (
-              <span className={`${tileBg} text-xs font-medium select-none`}>
+              <span
+                className={`${tileBg} select-none ${slotTileFont(tile)}`}
+              >
                 {renderTileNodes(tile.nodes)}
               </span>
             ) : null}
@@ -472,15 +483,14 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   return (
     <div className="min-h-[calc(100vh-70px)] p-4 bg-transparent">
       <div className="mb-2">
-        <div className="text-sm font-semibold text-center mb-1">{currentFormula.title}</div>
+        <div className="text-left text-sm font-medium mb-1.5 text-[#4F6F75] dark:text-[#8FB3B8]">
+          Готово: {doneCount} / {formulas.length}
+        </div>
         <div className="w-full bg-[#E2EEF0] dark:bg-[#162629] rounded-full h-2 overflow-hidden">
           <div
             className="h-full bg-gradient-to-r from-[#0E7490] to-[#14B8A6]"
             style={{ width: `${(doneCount / formulas.length) * 100}%` }}
           ></div>
-        </div>
-        <div className="text-xs text-center mt-1 text-[#4F6F75] dark:text-[#8FB3B8]">
-          Готово: {doneCount} / {formulas.length}
         </div>
       </div>
 
@@ -494,30 +504,32 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             opacity: 0.6,
           }}
         >
-          {puzzle.tiles.find((t) => t.id === draggingTileId) && (
-            <div
-              className={`min-w-[48px] min-h-[48px] rounded-xl border flex items-center justify-center ${tileBg} shadow-lg`}
-            >
-              <span className="text-xs font-medium">
-                {renderTileNodes(
-                  puzzle.tiles.find((t) => t.id === draggingTileId)!.nodes
-                )}
-              </span>
-            </div>
-          )}
+          {(() => {
+            const dragTile = puzzle.tiles.find((t) => t.id === draggingTileId);
+            if (!dragTile) return null;
+            return (
+              <div
+                className={`w-[46px] h-[46px] rounded-xl border flex items-center justify-center ${tileBg} shadow-lg`}
+              >
+                <span className={slotTileFont(dragTile)}>
+                  {renderTileNodes(dragTile.nodes)}
+                </span>
+              </div>
+            );
+          })()}
         </div>
       )}
 
       <div className="flex justify-center">
         <div
-          className="relative w-[320px] h-[220px] cursor-pointer"
+          className="relative w-[320px] min-h-[340px] cursor-pointer grid"
           style={{ perspective: '1200px' }}
           onClick={() => {
             if (status === 'wrong' || status === 'correct') setFlipped(!flipped);
           }}
         >
           <div
-            className="absolute inset-0 w-full h-full relative transition-transform duration-500 overflow-hidden"
+            className="grid relative transition-transform duration-500 overflow-hidden"
             style={{
               transformStyle: 'preserve-3d',
               transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
@@ -525,7 +537,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           >
             {/* лицевая сторона */}
             <div
-              className={`absolute inset-0 w-full h-full rounded-2xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] shadow-lg p-4 flex flex-col overflow-hidden ${flipped ? 'pointer-events-none' : ''}`}
+              className={`[grid-area:1/1] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] shadow-md p-4 flex flex-col ${flipped ? 'pointer-events-none' : ''}`}
               style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
             >
               <h3 className="text-center font-bold text-lg mb-3">{currentFormula.title}</h3>
@@ -534,12 +546,15 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                   const idx = tileGridPos.get(t.id) ?? 0;
                   const inSlot = tileInSlot.get(t.id);
                   const isDragging = draggingTileId === t.id;
+                  const keyLen = t.key.replace(/\s/g, '').length;
+                  const hasFunc = t.nodes.some((n) => n.type === 'func');
+                  let tileFont = 'text-[15px] leading-none';
+                  if (keyLen === 3) tileFont = 'text-[13px] leading-none';
+                  if (keyLen >= 4 || hasFunc) tileFont = 'text-[11px] leading-none tracking-tight';
                   return (
                     <div
                       key={t.id}
-                      className={`min-w-[48px] min-h-[48px] rounded-xl border flex items-center justify-center ${tileBg} shadow-sm select-none touch-none ${
-                        inSlot || isDragging ? 'opacity-0' : ''
-                      }`}
+                      className={`w-full h-[46px] rounded-xl px-1 flex items-center justify-center overflow-hidden whitespace-nowrap font-serif select-none touch-none ${tileBg} ${inSlot || isDragging ? 'opacity-0' : ''}`}
                       onPointerDown={
                         inSlot
                           ? undefined
@@ -547,7 +562,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                       }
                     >
                       {!inSlot && (
-                        <span className="text-xs font-medium">
+                        <span className={`${tileFont} font-serif`}>
                           {renderTileNodes(t.nodes)}
                         </span>
                       )}
@@ -556,22 +571,27 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                 })}
               </div>
               <div className="flex-1 items-center justify-center min-h-[80px] flex flex-wrap gap-1 text-center">
+                <div className="inline-flex items-center gap-2 font-serif">
+                  <MathRenderer nodes={currentFormula.lhs} />
+                  <span className="text-xl font-medium">=</span>
+                </div>
                 {puzzle.skeleton.map(renderSkeleton)}
               </div>
-              <div className="mt-2 flex justify-end gap-1">
-                {[0, 1].map((i) => (
-                  <div
-                    key={i}
-                    className="w-5 h-5 rounded-full border-2 flex items-center justify-center text-[10px] font-bold"
-                  >
-                    {i < (masteryMap.get(currentId!) || 0) ? '●' : '○'}
-                  </div>
-                ))}
+              <div className="ml-auto mb-2 flex gap-1">
+                {[0, 1].map((i) => {
+                  const filled = i < (masteryMap.get(currentId!) || 0);
+                  return (
+                    <div
+                      key={i}
+                      className={`w-3.5 h-3.5 rounded-full border-2 border-[#0E7490] dark:border-[#14B8A6] ${filled ? 'bg-[#0E7490] dark:bg-[#14B8A6]' : 'bg-transparent'}`}
+                    ></div>
+                  );
+                })}
               </div>
             </div>
             {/* обратная сторона */}
             <div
-              className={`absolute inset-0 w-full h-full rounded-2xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] shadow-lg p-4 flex flex-col overflow-hidden ${!flipped ? 'pointer-events-none' : ''}`}
+              className={`[grid-area:1/1] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] shadow-md p-4 flex flex-col ${!flipped ? 'pointer-events-none' : ''}`}
               style={{
                 backfaceVisibility: 'hidden',
                 WebkitBackfaceVisibility: 'hidden',

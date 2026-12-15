@@ -43,6 +43,10 @@ function keyOf(nodes: MathNode[]): string {
   return serializeAst(nodes);
 }
 
+function normalizeKey(key: string): string {
+  return key.replace(/\s+/g, ' ').trim();
+}
+
 function tileId() {
   return `tile_${Math.random().toString(36).slice(2, 9)}`;
 }
@@ -175,14 +179,14 @@ function collectTiles(slot: MathNode[]): { tiles: TokenTile[]; skeleton: Skeleto
 }
 
 export function buildFormulaPuzzle(formula: Formula, allFormulas: Formula[], minTiles = 12): FormulaPuzzle {
-  const chain: MathNode[][] = [formula.lhs, ...formula.rhsParts.filter(p => p.length > 0)].map(fromMathNodes);
+  const rhsChains: MathNode[][] = formula.rhsParts.filter(p => p.length > 0).map(fromMathNodes);
   const tileMap = new Map<string, TokenTile>();
   const skeleton: SkeletonNode[] = [];
   const slotIds: string[] = [];
 
-  for (let ci = 0; ci < chain.length; ci++) {
+  for (let ci = 0; ci < rhsChains.length; ci++) {
     if (ci > 0) skeleton.push({ type: 'char', value: '=' });
-    const { tiles, skeleton: partSk } = collectTiles(chain[ci]);
+    const { tiles, skeleton: partSk } = collectTiles(rhsChains[ci]);
     for (const t of tiles) if (!tileMap.has(t.key)) tileMap.set(t.key, t);
     for (const sn of partSk) {
       if (sn.type === 'slot') slotIds.push(sn.slotId);
@@ -212,10 +216,19 @@ export function buildFormulaPuzzle(formula: Formula, allFormulas: Formula[], min
   for (const k of reserve) if (!tileSet.has(k)) tileSet.add(k);
 
   const allTiles = [...answerTiles];
-  while (allTiles.length < Math.max(minTiles, answerTiles.length)) {
+  const addedKeys = new Set(answerTiles.map(t => normalizeKey(t.key)));
+  let attempts = 0;
+  const maxAttempts = Math.max(reserve.length * 4 + 10, 100);
+  while (
+    allTiles.length < Math.max(minTiles, answerTiles.length) &&
+    attempts < maxAttempts
+  ) {
+    attempts++;
     const k = reserve[Math.floor(Math.random() * reserve.length)];
-    if (!tileSet.has(k)) continue;
+    const nk = normalizeKey(k);
+    if (addedKeys.has(nk)) continue;
     allTiles.push({ id: tileId(), nodes: [{ type: 'char', value: k }], key: k });
+    addedKeys.add(nk);
   }
 
   for (let i = allTiles.length - 1; i > 0; i--) {
@@ -253,7 +266,7 @@ function flatAddKeys(nodes: MathNode[]): string[] {
 }
 
 export function checkPuzzleAnswer(skeleton: SkeletonNode[], placed: Record<string, TokenTile>, formula: Formula): boolean {
-  const chain: MathNode[][] = [formula.lhs, ...formula.rhsParts.filter(p => p.length > 0)].map(fromMathNodes);
+  const rhsChains: MathNode[][] = formula.rhsParts.filter(p => p.length > 0).map(fromMathNodes);
   const built: MathNode[][] = [];
   let cur: MathNode[] = [];
   for (const sn of skeleton) {
@@ -266,10 +279,9 @@ export function checkPuzzleAnswer(skeleton: SkeletonNode[], placed: Record<strin
     }
   }
   built.push(cur);
-  if (built.length !== chain.length) return false;
-  if (!slotsEqual(built[0], chain[0])) return false;
-  const restBuilt = built.slice(1).map(normalizedChain);
-  const restChain = chain.slice(1).map(normalizedChain);
+  if (built.length !== rhsChains.length) return false;
+  const restBuilt = built.map(normalizedChain);
+  const restChain = rhsChains.map(normalizedChain);
   if (restBuilt.length !== restChain.length) return false;
   const used = new Array(restChain.length).fill(false);
   for (const bk of restBuilt) {
