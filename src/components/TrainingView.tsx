@@ -190,6 +190,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         masteryMap: initialMastery,
         pendingStats: {},
         hasProgress: false,
+        paused: false,
       });
     }
 
@@ -235,6 +236,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       masteryMap: currentMap,
       pendingStats: pendingStatsRef.current,
       hasProgress: hasProgressRef.current,
+      paused: false,
     });
   }, [masteryTarget]);
 
@@ -403,8 +405,8 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         if (mastered) {
           nextQueue = rest;
         } else {
-          // Вставляем недоученную формулу по правильной формуле интервала repeatInterval - 1
-          const insertPos = Math.min(rest.length, Math.max(0, repeatInterval - 1));
+          // Вставляем недоученную формулу по правильной формуле интервала
+          const insertPos = Math.min(rest.length, Math.max(1, repeatInterval));
           nextQueue = [...rest.slice(0, insertPos), finishedId, ...rest.slice(insertPos)];
         }
         queueRef.current = nextQueue;
@@ -421,6 +423,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           masteryMap: currentMasteryMap,
           pendingStats: pendingStatsRef.current,
           hasProgress: hasProgressRef.current,
+          paused: false,
         });
 
         if (nextQueue.length === 0) {
@@ -431,6 +434,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             masteryMap: currentMasteryMap,
             pendingStats: pendingStatsRef.current,
             hasProgress: hasProgressRef.current,
+            paused: false,
           };
           void finishTrainingSession(finalSession);
         }
@@ -478,6 +482,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         masteryMap: updatedMasteryMap,
         pendingStats: pendingStatsRef.current,
         hasProgress: hasProgressRef.current,
+        paused: false,
       });
 
       const finishedId = currentId;
@@ -499,6 +504,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         masteryMap: updatedMasteryMap,
         pendingStats: pendingStatsRef.current,
         hasProgress: hasProgressRef.current,
+        paused: false,
       });
     }
   }, [
@@ -537,6 +543,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       masteryMap: updatedMasteryMap,
       pendingStats: pendingStatsRef.current,
       hasProgress: hasProgressRef.current,
+      paused: false,
     });
   }, [currentId, currentFormula, cardPhase, masteryMap, formulas]);
 

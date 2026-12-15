@@ -6,7 +6,7 @@ import { CatalogView } from './components/CatalogView';
 import { TrainingView } from './components/TrainingView';
 import { FormulaEditor } from './components/FormulaEditor';
 import { Formula } from './types/models';
-import { loadActiveSession, saveActiveSession, finishTrainingSession as commitSessionStatsToDb } from './utils/trainingSession';
+import { loadActiveSession, saveActiveSession, commitSessionStatsOnly } from './utils/trainingSession';
 
 function readClampedInt(key: string, fallback: number, min: number, max: number): number {
   try {
@@ -22,10 +22,11 @@ function readClampedInt(key: string, fallback: number, min: number, max: number)
 
 export function App() {
   const [activeTab, setActiveTab] = useState<'formulas' | 'train' | 'stats' | 'settings'>(() => {
-    const session = loadActiveSession();
-    return session?.hasProgress ? 'train' : 'formulas';
+    const s = loadActiveSession();
+    return Boolean(s?.hasProgress && !s.paused) ? 'train' : 'formulas';
   });
   const [pendingLeaveTab, setPendingLeaveTab] = useState<'formulas' | 'stats' | null>(null);
+  const [showResumeModal, setShowResumeModal] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       const saved = localStorage.getItem('physics-app-theme');
@@ -163,7 +164,26 @@ export function App() {
 
   const handleTabChange = (tab: 'formulas' | 'train' | 'stats' | 'settings') => {
     if (tab === activeTab) return;
-    if (tab === 'settings' || tab === 'train') {
+    if (tab === 'train') {
+      const s = loadActiveSession();
+      if (s?.hasProgress && s.paused) {
+        const currentIdsSet = new Set(selectedFormulas.map(f => f.id));
+        const sessionIdsSet = new Set(s.formulaIds);
+        const same = currentIdsSet.size === sessionIdsSet.size && [...currentIdsSet].every(id => sessionIdsSet.has(id));
+        if (same) {
+          setShowResumeModal(true);
+          return;
+        } else {
+          saveActiveSession(null);
+        }
+      }
+      handleEditModeChange(false);
+      setNewFolderSignal(0);
+      setActiveTab(tab);
+      return;
+    }
+
+    if (tab === 'settings') {
       handleEditModeChange(false);
       setNewFolderSignal(0);
       setActiveTab(tab);
@@ -173,7 +193,7 @@ export function App() {
     // tab is 'formulas' or 'stats', and activeTab might be 'train'
     if (activeTab === 'train') {
       const session = loadActiveSession();
-      if (session?.hasProgress) {
+      if (session?.hasProgress && !session.paused) {
         setPendingLeaveTab(tab);
         return;
       } else {
@@ -291,7 +311,7 @@ export function App() {
                 <div className="min-w-0">
                   <div className="font-medium text-sm">Интервал повторения</div>
                   <div className="text-xs text-[#4F6F75] dark:text-[#8FB3B8]">
-                    Через сколько карточек повторять формулу (2 — через одну)
+                    Через сколько других формул возвращать старую (1 — через одну, 2 — через две)
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -326,8 +346,8 @@ export function App() {
       {pendingLeaveTab !== null && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
-            <h3 className="text-lg font-bold text-[#102A2E] dark:text-[#E6F4F5]">Выйти из тренировки?</h3>
-            <p className="text-sm text-[#4F6F75] dark:text-[#8FB3B8]">
+            <h3 className="text-lg font-bold text-[#102A2E] dark:text-[#E6F4F5] text-center">Выйти из тренировки?</h3>
+            <p className="text-sm text-[#4F6F75] dark:text-[#8FB3B8] text-center">
               Текущая тренировка будет завершена и сброшена. Сохранить набранный прогресс в статистику перед выходом?
             </p>
             <div className="flex flex-col gap-2.5 pt-2">
@@ -336,9 +356,9 @@ export function App() {
                 onClick={async () => {
                   const s = loadActiveSession();
                   if (s) {
-                    await commitSessionStatsToDb(s);
+                    await commitSessionStatsOnly(s);
+                    saveActiveSession({ ...s, pendingStats: {}, paused: true });
                   }
-                  saveActiveSession(null);
                   const target = pendingLeaveTab;
                   setPendingLeaveTab(null);
                   if (target !== 'formulas') {
@@ -370,7 +390,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setPendingLeaveTab(null)}
-                className="w-full text-[#4F6F75] dark:text-[#8FB3B8] hover:text-[#102A2E] dark:hover:text-[#E6F4F5] py-2 text-sm font-medium transition-colors mt-1"
+                className="w-full py-2.5 rounded-xl border border-[#D8ECEE] dark:border-[#2C484E] text-[#4F6F75] dark:text-[#8FB3B8] text-sm font-medium transition-colors hover:bg-[#EDF6F7] dark:hover:bg-[#1B2E32]"
               >
                 Продолжить тренировку
               </button>
@@ -378,6 +398,59 @@ export function App() {
           </div>
         </div>
       )}
+
+      {showResumeModal && (() => {
+        const s = loadActiveSession();
+        const total = s?.formulaIds?.length || 0;
+        const done = s?.masteryMap ? Object.values(s.masteryMap).filter(val => val >= masteryTarget).length : 0;
+        return (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
+              <h3 className="text-lg font-bold text-[#102A2E] dark:text-[#E6F4F5] text-center">Продолжить тренировку?</h3>
+              <p className="text-sm text-[#4F6F75] dark:text-[#8FB3B8] text-center">
+                У вас есть сохранённый прогресс ({done} / {total}). Продолжить с места остановки или начать заново?
+              </p>
+              <div className="flex flex-col gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (s) {
+                      saveActiveSession({ ...s, paused: false });
+                    }
+                    setShowResumeModal(false);
+                    handleEditModeChange(false);
+                    setNewFolderSignal(0);
+                    setActiveTab('train');
+                  }}
+                  className="w-full bg-[#0E7490] hover:bg-[#0891B2] text-white py-2.5 px-4 rounded-xl font-medium text-sm transition-colors shadow-md"
+                >
+                  Продолжить
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveActiveSession(null);
+                    setShowResumeModal(false);
+                    handleEditModeChange(false);
+                    setNewFolderSignal(0);
+                    setActiveTab('train');
+                  }}
+                  className="w-full bg-transparent hover:bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/30 py-2.5 px-4 rounded-xl font-medium text-sm transition-colors"
+                >
+                  Начать заново
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowResumeModal(false)}
+                  className="w-full py-2.5 rounded-xl border border-[#D8ECEE] dark:border-[#2C484E] text-[#4F6F75] dark:text-[#8FB3B8] text-sm font-medium transition-colors hover:bg-[#EDF6F7] dark:hover:bg-[#1B2E32]"
+                >
+                  Отмена
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <nav className="shrink-0 z-40 bg-white dark:bg-[#0B1517] border-t border-[#D8ECEE] dark:border-[#243D42] px-4 py-2 shadow-lg min-h-[64px] flex items-center">
         <div className="w-full max-w-md mx-auto">

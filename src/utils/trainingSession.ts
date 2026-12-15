@@ -10,6 +10,7 @@ export type ActiveTrainingSession = {
   masteryMap: Record<string, number>;
   pendingStats: Record<string, SessionFormulaStats>;
   hasProgress: boolean;
+  paused?: boolean;
 };
 
 import { db } from '../db/database';
@@ -36,6 +37,26 @@ export function loadActiveSession(): ActiveTrainingSession | null {
   } catch (e) {
     console.error('Failed to load active session from localStorage:', e);
     return null;
+  }
+}
+
+export async function commitSessionStatsOnly(session: ActiveTrainingSession): Promise<void> {
+  try {
+    await db.transaction('rw', db.formulas, async () => {
+      for (const [formulaId, stats] of Object.entries(session.pendingStats)) {
+        const formula = await db.formulas.get(formulaId);
+        if (formula) {
+          const currentMastery = formula.masteryCount || 0;
+          const newMastery = Math.max(0, currentMastery + stats.correct);
+          await (db.formulas as any).update(formulaId, {
+            masteryCount: newMastery,
+          });
+        }
+      }
+    });
+  } catch (e) {
+    console.error('Failed to commit session stats to IndexedDB:', e);
+    throw e;
   }
 }
 
