@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { db } from '../db/database';
 import { Formula } from '../types/models';
 import type { MathNode as AstMathNode } from '../utils/formulaAst';
 import {
@@ -9,6 +8,13 @@ import {
   getWrongSlotIds,
   TokenTile,
 } from '../utils/formulaSlots';
+import {
+  ActiveTrainingSession,
+  SessionFormulaStats,
+  saveActiveSession,
+  loadActiveSession,
+  finishTrainingSession,
+} from '../utils/trainingSession';
 import { MathRenderer, UnitRenderer } from './MathRenderer';
 
 interface TrainingViewProps {
@@ -34,21 +40,12 @@ type PlacedRecord = Record<string, TokenTile>;
 type SlotIdSet = Set<string>;
 type CheckStatus = 'idle' | 'wrong' | 'correct';
 type CardPhase = 'idle' | 'leaving' | 'entering';
-type FormulaStatsPatch = Partial<
-  Pick<Formula, 'totalAttempts' | 'correctAttempts' | 'masteryCount'>
->;
 
-function updateFormulaStats(id: string, patch: FormulaStatsPatch): void {
-  const table = db.formulas as unknown as {
-    update: (key: string, changes: FormulaStatsPatch) => Promise<number>;
-  };
-  void table.update(id, patch);
-}
 
-function buildMasteryRecord(formulas: Formula[], target: number): MasteryRecord {
+function buildMasteryRecord(formulas: Formula[]): MasteryRecord {
   const rec: MasteryRecord = {};
   for (const f of formulas) {
-    rec[f.id] = Math.min(target, f.masteryCount || 0);
+    rec[f.id] = 0;
   }
   return rec;
 }
@@ -147,34 +144,99 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const allFormulasRef = useRef(allFormulas);
   allFormulasRef.current = allFormulas;
 
-  const [masteryMap, setMasteryMap] = useState<MasteryRecord>(() =>
-    buildMasteryRecord(formulas, masteryTarget)
-  );
+  const [masteryMap, setMasteryMap] = useState<MasteryRecord>({});
+  const queueRef = useRef<string[]>([]);
+  const pendingStatsRef = useRef<Record<string, SessionFormulaStats>>({});
+  const hasProgressRef = useRef<boolean>(false);
 
-  const queueRef = useRef<string[]>(
-    formulas.filter((f) => (f.masteryCount || 0) < masteryTarget).map((f) => f.id)
-  );
-  const [deckSize, setDeckSize] = useState<number>(() => queueRef.current.length);
-
-  const [currentId, setCurrentId] = useState<string | null>(() => {
-    return queueRef.current[0] ?? null;
-  });
+  const [deckSize, setDeckSize] = useState<number>(0);
+  const [currentId, setCurrentId] = useState<string | null>(null);
   const [roundKey, setRoundKey] = useState(0);
   const [cardPhase, setCardPhase] = useState<CardPhase>('idle');
 
-  // Пересобираем очередь при изменении набора выбранных формул или целевого числа повторений
+  // Загрузка или инициализация сессии при изменении выбранных формул
   useEffect(() => {
-    setMasteryMap(buildMasteryRecord(formulas, masteryTarget));
-    const pending = formulas
-      .filter((f) => (f.masteryCount || 0) < masteryTarget)
-      .map((f) => f.id);
-    queueRef.current = pending;
-    setDeckSize(pending.length);
-    setCurrentId(pending[0] ?? null);
+    if (formulas.length === 0) return;
+
+    const formulaIds = formulas.map((f) => f.id);
+    const saved = loadActiveSession();
+
+    let loadedSession: ActiveTrainingSession | null = null;
+    if (saved && saved.formulaIds.length === formulaIds.length && saved.formulaIds.every((id, idx) => id === formulaIds[idx])) {
+      loadedSession = saved;
+    }
+
+    if (loadedSession) {
+      setMasteryMap(loadedSession.masteryMap);
+      queueRef.current = loadedSession.queue;
+      pendingStatsRef.current = loadedSession.pendingStats || {};
+      hasProgressRef.current = loadedSession.hasProgress || false;
+      setCurrentId(loadedSession.currentId ?? loadedSession.queue[0] ?? null);
+      setDeckSize(loadedSession.queue.length);
+    } else {
+      const initialMastery = buildMasteryRecord(formulas);
+      const initialQueue = formulas.map((f) => f.id);
+      setMasteryMap(initialMastery);
+      queueRef.current = initialQueue;
+      pendingStatsRef.current = {};
+      hasProgressRef.current = false;
+      setCurrentId(initialQueue[0] ?? null);
+      setDeckSize(initialQueue.length);
+
+      saveActiveSession({
+        formulaIds,
+        queue: initialQueue,
+        currentId: initialQueue[0] ?? null,
+        masteryMap: initialMastery,
+        pendingStats: {},
+        hasProgress: false,
+      });
+    }
+
     setCardPhase('idle');
     setRoundKey((k) => k + 1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formulaIdsKey, masteryTarget]);
+
+  // Обработка изменения masteryTarget во время сессии без сброса прогресса
+  useEffect(() => {
+    if (formulas.length === 0) return;
+
+    setMasteryMap((prevMap) => {
+      const updatedMap = { ...prevMap };
+      for (const f of formulas) {
+        if (updatedMap[f.id] === undefined) {
+          updatedMap[f.id] = 0;
+        }
+      }
+      return updatedMap;
+    });
+
+    const currentMap = masteryMap;
+    const activeQueue = queueRef.current.filter((id) => (currentMap[id] ?? 0) < masteryTarget);
+    
+    // Если masteryTarget увеличили, добавь в конец очереди те f.id из formulas, которых сейчас нет в очереди и у которых (masteryMap[f.id] ?? 0) < masteryTarget
+    for (const f of formulas) {
+      if ((currentMap[f.id] ?? 0) < masteryTarget && !activeQueue.includes(f.id)) {
+        activeQueue.push(f.id);
+      }
+    }
+
+    queueRef.current = activeQueue;
+    setDeckSize(activeQueue.length);
+    if (!currentId || !activeQueue.includes(currentId)) {
+      setCurrentId(activeQueue[0] ?? null);
+      setRoundKey((k) => k + 1);
+    }
+
+    saveActiveSession({
+      formulaIds: formulas.map((f) => f.id),
+      queue: activeQueue,
+      currentId: activeQueue[0] ?? null,
+      masteryMap: currentMap,
+      pendingStats: pendingStatsRef.current,
+      hasProgress: hasProgressRef.current,
+    });
+  }, [masteryTarget]);
 
   const currentFormula = useMemo(
     () => (currentId ? formulaById.get(currentId) ?? null : null),
@@ -329,7 +391,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   }, []);
 
   const advanceQueueWithAnimation = useCallback(
-    (finishedId: string, mastered: boolean) => {
+    (finishedId: string, mastered: boolean, currentMasteryMap: MasteryRecord) => {
       if (leaveTimerRef.current !== null) {
         window.clearTimeout(leaveTimerRef.current);
       }
@@ -341,15 +403,37 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         if (mastered) {
           nextQueue = rest;
         } else {
-          // Вставляем недоученную формулу ровно через repeatInterval новых формул
-          const insertPos = Math.min(rest.length, Math.max(1, repeatInterval));
+          // Вставляем недоученную формулу по правильной формуле интервала repeatInterval - 1
+          const insertPos = Math.min(rest.length, Math.max(0, repeatInterval - 1));
           nextQueue = [...rest.slice(0, insertPos), finishedId, ...rest.slice(insertPos)];
         }
         queueRef.current = nextQueue;
         setDeckSize(nextQueue.length);
-        setCurrentId(nextQueue[0] ?? null);
+        const nextCurrentId = nextQueue[0] ?? null;
+        setCurrentId(nextCurrentId);
         setCardPhase('entering');
         setRoundKey((k) => k + 1);
+
+        saveActiveSession({
+          formulaIds: formulas.map((f) => f.id),
+          queue: nextQueue,
+          currentId: nextCurrentId,
+          masteryMap: currentMasteryMap,
+          pendingStats: pendingStatsRef.current,
+          hasProgress: hasProgressRef.current,
+        });
+
+        if (nextQueue.length === 0) {
+          const finalSession: ActiveTrainingSession = {
+            formulaIds: formulas.map((f) => f.id),
+            queue: nextQueue,
+            currentId: nextCurrentId,
+            masteryMap: currentMasteryMap,
+            pendingStats: pendingStatsRef.current,
+            hasProgress: hasProgressRef.current,
+          };
+          void finishTrainingSession(finalSession);
+        }
 
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
@@ -358,13 +442,13 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         });
       }, 300);
     },
-    [repeatInterval]
+    [formulas, repeatInterval]
   );
 
   const goNext = useCallback(() => {
     if (!currentId || cardPhase !== 'idle') return;
     const m = masteryMap[currentId] ?? 0;
-    advanceQueueWithAnimation(currentId, m >= masteryTarget);
+    advanceQueueWithAnimation(currentId, m >= masteryTarget, masteryMap);
   }, [currentId, cardPhase, masteryMap, masteryTarget, advanceQueueWithAnimation]);
 
   const handleAnswer = useCallback(() => {
@@ -373,30 +457,48 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     setWrongSlotIds(wrong);
     const isCorrect = wrong.size === 0;
 
+    hasProgressRef.current = true;
+    const existingStats = pendingStatsRef.current[currentId] || { total: 0, correct: 0 };
+    pendingStatsRef.current[currentId] = {
+      total: existingStats.total + 1,
+      correct: existingStats.correct + (isCorrect ? 1 : 0),
+    };
+
     if (isCorrect) {
       setStatus('correct');
       const cur = masteryMap[currentId] ?? 0;
       const nextMastery = Math.min(masteryTarget, cur + 1);
-      setMasteryMap((prev) => ({ ...prev, [currentId]: nextMastery }));
-      updateFormulaStats(currentId, {
-        totalAttempts: (currentFormula.totalAttempts || 0) + 1,
-        correctAttempts: (currentFormula.correctAttempts || 0) + 1,
-        masteryCount: nextMastery,
+      const updatedMasteryMap = { ...masteryMap, [currentId]: nextMastery };
+      setMasteryMap(updatedMasteryMap);
+
+      saveActiveSession({
+        formulaIds: formulas.map((f) => f.id),
+        queue: queueRef.current,
+        currentId,
+        masteryMap: updatedMasteryMap,
+        pendingStats: pendingStatsRef.current,
+        hasProgress: hasProgressRef.current,
       });
 
       const finishedId = currentId;
       nextTimerRef.current = window.setTimeout(() => {
-        advanceQueueWithAnimation(finishedId, nextMastery >= masteryTarget);
+        advanceQueueWithAnimation(finishedId, nextMastery >= masteryTarget, updatedMasteryMap);
       }, 450);
     } else {
       setStatus('wrong');
       setFlipped(false);
       const cur = masteryMap[currentId] ?? 0;
       const nextMastery = Math.max(0, cur - 1);
-      setMasteryMap((prev) => ({ ...prev, [currentId]: nextMastery }));
-      updateFormulaStats(currentId, {
-        totalAttempts: (currentFormula.totalAttempts || 0) + 1,
-        masteryCount: nextMastery,
+      const updatedMasteryMap = { ...masteryMap, [currentId]: nextMastery };
+      setMasteryMap(updatedMasteryMap);
+
+      saveActiveSession({
+        formulaIds: formulas.map((f) => f.id),
+        queue: queueRef.current,
+        currentId,
+        masteryMap: updatedMasteryMap,
+        pendingStats: pendingStatsRef.current,
+        hasProgress: hasProgressRef.current,
       });
     }
   }, [
@@ -407,6 +509,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     cardPhase,
     masteryMap,
     masteryTarget,
+    formulas,
     advanceQueueWithAnimation,
   ]);
 
@@ -414,21 +517,35 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     if (!currentId || !currentFormula || cardPhase !== 'idle') return;
     setStatus('wrong');
     setFlipped(true);
+
+    hasProgressRef.current = true;
+    const existingStats = pendingStatsRef.current[currentId] || { total: 0, correct: 0 };
+    pendingStatsRef.current[currentId] = {
+      total: existingStats.total + 1,
+      correct: existingStats.correct,
+    };
+
     const cur = masteryMap[currentId] ?? 0;
     const nextMastery = Math.max(0, cur - 1);
-    setMasteryMap((prev) => ({ ...prev, [currentId]: nextMastery }));
-    updateFormulaStats(currentId, {
-      totalAttempts: (currentFormula.totalAttempts || 0) + 1,
-      masteryCount: nextMastery,
+    const updatedMasteryMap = { ...masteryMap, [currentId]: nextMastery };
+    setMasteryMap(updatedMasteryMap);
+
+    saveActiveSession({
+      formulaIds: formulas.map((f) => f.id),
+      queue: queueRef.current,
+      currentId,
+      masteryMap: updatedMasteryMap,
+      pendingStats: pendingStatsRef.current,
+      hasProgress: hasProgressRef.current,
     });
-  }, [currentId, currentFormula, cardPhase, masteryMap]);
+  }, [currentId, currentFormula, cardPhase, masteryMap, formulas]);
 
   const startDrag = useCallback(
     (e: React.PointerEvent, tile: TokenTile, fromSlotId: string | null) => {
       if (status !== 'idle' || cardPhase !== 'idle') return;
       e.preventDefault();
       e.stopPropagation();
-      const offsetY = e.pointerType === 'touch' ? 36 : 0;
+      const offsetY = 0;
       const initial: DragState = {
         tile,
         fromSlotId,
@@ -832,6 +949,9 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         <div className="grid grid-cols-2 gap-3 w-full max-w-xs">
           <button
             onClick={() => {
+              saveActiveSession(null);
+              pendingStatsRef.current = {};
+              hasProgressRef.current = false;
               const allIds = formulas.map((f) => f.id);
               const resetRec: MasteryRecord = {};
               for (const id of allIds) resetRec[id] = 0;
@@ -841,8 +961,14 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
               setCurrentId(allIds[0] ?? null);
               setCardPhase('idle');
               setRoundKey((k) => k + 1);
-              formulas.forEach((f) => {
-                updateFormulaStats(f.id, { masteryCount: 0 });
+
+              saveActiveSession({
+                formulaIds: allIds,
+                queue: allIds,
+                currentId: allIds[0] ?? null,
+                masteryMap: resetRec,
+                pendingStats: {},
+                hasProgress: false,
               });
             }}
             className="px-4 py-2.5 rounded-xl border border-[#D8ECEE] dark:border-[#243D42] text-[#4F6F75] dark:text-[#8FB3B8] text-sm transition-colors"
@@ -884,9 +1010,9 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
 
   return (
     <div className="w-full h-full px-4 pt-3 pb-3 flex flex-col justify-between overflow-hidden overscroll-none select-none touch-none">
-      <div>
+      <div className="pt-2">
         <div className="text-left text-sm font-medium mb-1.5 text-[#4F6F75] dark:text-[#8FB3B8]">
-          Готово: {doneCount} / {formulas.length}
+          {doneCount} / {formulas.length}
         </div>
         <div className="w-full bg-[#E2EEF0] dark:bg-[#162629] rounded-full h-2 overflow-hidden">
           <div
