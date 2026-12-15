@@ -454,7 +454,13 @@ export function MathKeyboard({
           <rect x="7" y="11" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeDasharray="2.2 1.6" />
         </svg>
       ) : (
-        label
+        label === 'ν' ? (
+          <span className="italic inline-block pr-[0.06em]" style={{ fontFamily: "'Cambria Math', 'STIX Two Math', 'Times New Roman', Georgia, serif" }}>
+            {label}
+          </span>
+        ) : (
+          label
+        )
       )}
       {options.length > 0 && (
         <i className="absolute bottom-1 right-1 h-1 w-1 rounded-full bg-[#0E7490] dark:bg-[#2DD4BF]" />

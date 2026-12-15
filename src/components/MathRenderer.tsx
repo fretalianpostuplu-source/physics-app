@@ -105,6 +105,17 @@ function renderFuncWithSup(node: MathFuncNode, supNodes: MathNode[], keyIndex: n
   );
 }
 
+const renderSymbolBase = (base: string): React.ReactNode => {
+  if (base === 'ν') {
+    return (
+      <span className="italic inline-block pr-[0.06em]" style={{ fontFamily: "'Cambria Math', 'STIX Two Math', 'Times New Roman', Georgia, serif" }}>
+        ν
+      </span>
+    );
+  }
+  return <span className="block not-italic font-medium leading-none">{base}</span>;
+};
+
 function renderNode(node: MathNode): React.ReactNode {
   switch (node.type) {
     case 'symbol': {
@@ -118,10 +129,10 @@ function renderNode(node: MathNode): React.ReactNode {
               <path d="M 1 0.5 L 5 3 L 1 5.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </span>
-          <span className="block not-italic font-medium leading-none">{node.base}</span>
+          {renderSymbolBase(node.base)}
         </span>
       ) : (
-        <span className="block not-italic font-medium leading-none">{node.base}</span>
+        renderSymbolBase(node.base)
       );
 
       const renderSub = () =>

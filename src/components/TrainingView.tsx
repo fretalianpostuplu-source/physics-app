@@ -47,7 +47,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     return () => mq.removeEventListener('change', h);
   }, []);
 
-  const tileBg = 'bg-[#F2F9FA] border border-[#C5E2E6] text-[#102A2E] shadow-xs dark:bg-[#1B2E32] dark:border-[#2C484E] dark:text-[#E6F4F5]';
+  const tileBg = 'bg-[#F2F9FA] border border-[#C5E2E6] text-[#102A2E] dark:bg-[#1B2E32] dark:border-[#2C484E] dark:text-[#E6F4F5]';
 
   const formulaById = useMemo(
     () => new Map(formulas.map((f) => [f.id, f])),
@@ -88,10 +88,11 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const [status, setStatus] = useState<'idle' | 'checking' | 'wrong' | 'correct'>('idle');
   const [flipped, setFlipped] = useState(false);
 
-  const dragRef = useRef<{ startX: number; startY: number; tileId: string; gridIndex: number } | null>(null);
+  const dragRef = useRef<{ startX: number; startY: number; tileId: string; gridIndex: number; pointerType: string } | null>(null);
   const [draggingTileId, setDraggingTileId] = useState<string | null>(null);
   const [dragX, setDragX] = useState(0);
   const [dragY, setDragY] = useState(0);
+  const [hoveredSlotId, setHoveredSlotId] = useState<string | null>(null);
 
 
   useEffect(() => {
@@ -120,22 +121,56 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       const dy = e.clientY - dragRef.current.startY;
       setDragX(dx);
       setDragY(dy);
+
+      const offsetY = dragRef.current.pointerType === 'touch' ? 36 : 0;
+      const centerX = e.clientX;
+      const centerY = e.clientY - offsetY;
+      let foundSlotId: string | null = null;
+      const slots = document.querySelectorAll<HTMLElement>('[data-slot-id]');
+      for (const slot of slots) {
+        const rect = slot.getBoundingClientRect();
+        if (
+          centerX >= rect.left - 6 &&
+          centerX <= rect.right + 6 &&
+          centerY >= rect.top - 6 &&
+          centerY <= rect.bottom + 6
+        ) {
+          foundSlotId = slot.dataset.slotId ?? null;
+          break;
+        }
+      }
+      setHoveredSlotId(foundSlotId);
     };
     const onUp = (e: PointerEvent) => {
       if (!dragRef.current) return;
       e.preventDefault();
       const { tileId } = dragRef.current;
-      const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
-      const slotEl = el?.closest('[data-slot-id]') as HTMLElement | null;
-      const targetSlotId = slotEl?.dataset.slotId ?? null;
-      const currentSlotId = tileInSlot.get(tileId) ?? null;
+      const offsetY = dragRef.current.pointerType === 'touch' ? 36 : 0;
+      const centerX = e.clientX;
+      const centerY = e.clientY - offsetY;
+      let targetSlotId: string | null = null;
+      const slots = document.querySelectorAll<HTMLElement>('[data-slot-id]');
+      for (const slot of slots) {
+        const rect = slot.getBoundingClientRect();
+        if (
+          centerX >= rect.left - 6 &&
+          centerX <= rect.right + 6 &&
+          centerY >= rect.top - 6 &&
+          centerY <= rect.bottom + 6
+        ) {
+          targetSlotId = slot.dataset.slotId ?? null;
+          break;
+        }
+      }
 
       setDraggingTileId(null);
       setDragX(0);
       setDragY(0);
+      setHoveredSlotId(null);
       dragRef.current = null;
 
       if (!targetSlotId) return;
+      const currentSlotId = tileInSlot.get(tileId) ?? null;
       if (targetSlotId === currentSlotId) return;
 
       const tile = placed[targetSlotId];
@@ -272,7 +307,20 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
 
   const renderTileNodes = (nodes: AstMathNode[]): React.ReactNode => {
     return nodes.map((n, i) => {
-      if (n.type === 'char') return <span key={i}>{n.value}</span>;
+      if (n.type === 'char') {
+        if (n.value === 'ν') {
+          return (
+            <span
+              key={i}
+              className="italic font-serif"
+              style={{ fontFamily: "'Cambria Math', 'STIX Two Math', 'Times New Roman', Georgia, serif" }}
+            >
+              ν
+            </span>
+          );
+        }
+        return <span key={i}>{n.value}</span>;
+      }
       if (n.type === 'sub')
         return (
           <sub key={i} className="text-[0.68em] leading-none align-baseline relative top-[0.28em]">
@@ -293,9 +341,9 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const slotTileFont = (tile: TokenTile): string => {
     const keyLen = tile.key.replace(/\s/g, '').length;
     const hasFunc = tile.nodes.some((n) => n.type === 'func');
-    let font = 'text-[15px] leading-none font-serif';
-    if (keyLen === 3) font = 'text-[13px] leading-none font-serif';
-    if (keyLen >= 4 || hasFunc) font = 'text-[11px] leading-none tracking-tight font-serif';
+    let font = 'text-[18px] leading-none font-serif';
+    if (keyLen === 3) font = 'text-[14px] leading-none font-serif';
+    if (keyLen >= 4 || hasFunc) font = 'text-[12px] leading-none tracking-tight font-serif';
     return font;
   };
 
@@ -333,23 +381,15 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         return <span key={index} className="mx-0.5">Σ</span>;
       case 'slot': {
         const tile = placed[node.slotId];
-        const tileInSlotId = slotTileId.get(node.slotId);
-        const isDraggingOver =
-          draggingTileId !== null &&
-          tileInSlotId !== null &&
-          draggingTileId !== tileInSlotId;
         const isWrong = wrongSlotIds.has(node.slotId) && status !== 'idle';
         const isCorrect = status === 'correct';
+        const isSlotHovered = hoveredSlotId === node.slotId;
         let cls =
-          'min-w-[42px] h-[42px] px-2 rounded-xl border-2 inline-flex items-center justify-center align-middle transition-colors';
+          'w-[46px] h-[46px] min-w-[46px] rounded-lg border-2 inline-flex items-center justify-center align-middle transition-colors';
         if (isCorrect) cls += ' border-emerald-500 bg-emerald-500/15';
         else if (isWrong) cls += ' border-rose-500 bg-rose-500/15';
-        else if (isDraggingOver)
-          cls += isDark
-            ? ' border-[#14B8A6] bg-[#14B8A6]/10'
-            : ' border-[#0E7490] bg-[#0E7490]/10';
-        else
-          cls += isDark ? ' border-[#2C484E] bg-transparent' : ' border-[#CBE3E6] bg-transparent';
+        else if (isSlotHovered) cls += ' border-[#14B8A6] bg-[#14B8A6]/10';
+        else cls += isDark ? ' border-[#2C484E] bg-transparent' : ' border-[#CBE3E6] bg-transparent';
         return (
           <div
             key={index}
@@ -379,9 +419,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             }}
           >
             {tile ? (
-              <span
-                className={`${tileBg} select-none ${slotTileFont(tile)}`}
-              >
+              <span className={`text-[#102A2E] dark:text-[#E6F4F5] font-serif ${slotTileFont(tile)}`}>
                 {renderTileNodes(tile.nodes)}
               </span>
             ) : null}
@@ -404,6 +442,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         startY: e.clientY,
         tileId,
         gridIndex,
+        pointerType: e.pointerType,
       };
       setDraggingTileId(tileId);
       setDragX(0);
@@ -499,7 +538,10 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           className="fixed pointer-events-none z-50"
           style={{
             left: dragRef.current!.startX + dragX,
-            top: dragRef.current!.startY + dragY - 36,
+            top:
+              dragRef.current!.startY +
+              dragY -
+              (dragRef.current!.pointerType === 'touch' ? 36 : 0),
             transform: 'translate(-50%, -50%)',
             opacity: 0.6,
           }}
@@ -509,7 +551,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             if (!dragTile) return null;
             return (
               <div
-                className={`w-[46px] h-[46px] rounded-xl border flex items-center justify-center ${tileBg} shadow-lg`}
+                className={`w-[46px] h-[46px] rounded-lg border flex items-center justify-center ${tileBg}`}
               >
                 <span className={slotTileFont(dragTile)}>
                   {renderTileNodes(dragTile.nodes)}
@@ -529,7 +571,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           }}
         >
           <div
-            className="grid relative transition-transform duration-500 overflow-hidden"
+            className="grid relative transition-transform duration-500"
             style={{
               transformStyle: 'preserve-3d',
               transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
@@ -537,7 +579,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           >
             {/* лицевая сторона */}
             <div
-              className={`[grid-area:1/1] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] shadow-md p-4 flex flex-col ${flipped ? 'pointer-events-none' : ''}`}
+              className={`[grid-area:1/1] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 flex flex-col ${flipped ? 'pointer-events-none' : ''}`}
               style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
             >
               <h3 className="text-center font-bold text-lg mb-3">{currentFormula.title}</h3>
@@ -548,13 +590,13 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                   const isDragging = draggingTileId === t.id;
                   const keyLen = t.key.replace(/\s/g, '').length;
                   const hasFunc = t.nodes.some((n) => n.type === 'func');
-                  let tileFont = 'text-[15px] leading-none';
-                  if (keyLen === 3) tileFont = 'text-[13px] leading-none';
-                  if (keyLen >= 4 || hasFunc) tileFont = 'text-[11px] leading-none tracking-tight';
+                  let tileFont = 'text-[18px] leading-none';
+                  if (keyLen === 3) tileFont = 'text-[14px] leading-none';
+                  if (keyLen >= 4 || hasFunc) tileFont = 'text-[12px] leading-none tracking-tight';
                   return (
                     <div
                       key={t.id}
-                      className={`w-full h-[46px] rounded-xl px-1 flex items-center justify-center overflow-hidden whitespace-nowrap font-serif select-none touch-none ${tileBg} ${inSlot || isDragging ? 'opacity-0' : ''}`}
+                      className={`w-full aspect-square rounded-lg p-1 flex items-center justify-center overflow-hidden whitespace-nowrap font-serif select-none touch-none ${tileBg} ${inSlot || isDragging ? 'opacity-0' : ''}`}
                       onPointerDown={
                         inSlot
                           ? undefined
@@ -591,7 +633,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             </div>
             {/* обратная сторона */}
             <div
-              className={`[grid-area:1/1] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] shadow-md p-4 flex flex-col ${!flipped ? 'pointer-events-none' : ''}`}
+              className={`[grid-area:1/1] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 flex flex-col ${!flipped ? 'pointer-events-none' : ''}`}
               style={{
                 backfaceVisibility: 'hidden',
                 WebkitBackfaceVisibility: 'hidden',
