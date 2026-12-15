@@ -17,293 +17,336 @@ interface TrainingViewProps {
   onGoToCatalog: () => void;
 }
 
+interface DragState {
+  tile: TokenTile;
+  fromSlotId: string | null;
+  offsetY: number;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+}
+
+type MasteryRecord = Record<string, number>;
+type PlacedRecord = Record<string, TokenTile>;
+type SlotIdSet = Set<string>;
+type CheckStatus = 'idle' | 'wrong' | 'correct';
+type FormulaStatsPatch = Partial<
+  Pick<Formula, 'totalAttempts' | 'correctAttempts' | 'masteryCount'>
+>;
+
+function updateFormulaStats(id: string, patch: FormulaStatsPatch): void {
+  const table = db.formulas as unknown as {
+    update: (key: string, changes: FormulaStatsPatch) => Promise<number>;
+  };
+  void table.update(id, patch);
+}
+
+function buildMasteryRecord(formulas: Formula[]): MasteryRecord {
+  const rec: MasteryRecord = {};
+  for (const f of formulas) {
+    rec[f.id] = Math.min(2, f.masteryCount || 0);
+  }
+  return rec;
+}
+
+function findSlotAt(x: number, y: number): string | null {
+  const slots = document.querySelectorAll<HTMLElement>('[data-slot-id]');
+  for (const slot of slots) {
+    const rect = slot.getBoundingClientRect();
+    if (
+      x >= rect.left - 8 &&
+      x <= rect.right + 8 &&
+      y >= rect.top - 8 &&
+      y <= rect.bottom + 8
+    ) {
+      return slot.dataset.slotId ?? null;
+    }
+  }
+  return null;
+}
+
 export const TrainingView: React.FC<TrainingViewProps> = ({
   formulas,
   allFormulas,
   onGoToCatalog,
 }) => {
-  if (formulas.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center h-[calc(100vh-70px)] text-center p-4">
-        <p className="mb-4 text-center text-[#4F6F75] dark:text-[#8FB3B8]">
-          Выберите формулы галочками во вкладке «Формулы»
-        </p>
-        <button
-          onClick={onGoToCatalog}
-          className="px-4 py-2 rounded-xl bg-[#0E7490] text-white text-sm transition-colors hover:bg-[#0891B2]"
-        >
-          К формулам
-        </button>
-      </div>
-    );
-  }
-
-  const [isDark, setIsDark] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    setIsDark(mq.matches);
-    const h = () => setIsDark(mq.matches);
-    mq.addEventListener('change', h);
-    return () => mq.removeEventListener('change', h);
-  }, []);
-
-  const tileBg = 'bg-[#F2F9FA] border border-[#C5E2E6] text-[#102A2E] dark:bg-[#1B2E32] dark:border-[#2C484E] dark:text-[#E6F4F5]';
+  const tileBg =
+    'bg-[#F2F9FA] border border-[#C5E2E6] text-[#102A2E] dark:bg-[#1B2E32] dark:border-[#2C484E] dark:text-[#E6F4F5]';
 
   const formulaById = useMemo(
     () => new Map(formulas.map((f) => [f.id, f])),
     [formulas]
   );
 
-  const [masteryMap, setMasteryMap] = useState<Map<string, number>>(() => {
-    const m = new Map<string, number>();
-    formulas.forEach((f) => {
-      m.set(f.id, Math.min(2, f.masteryCount || 0));
-    });
-    return m;
-  });
-
-  const [queue, setQueue] = useState<string[]>(formulas.map((f) => f.id));
-  const [currentId, setCurrentId] = useState<string | null>(
-    queue.length > 0 ? queue[0] : null
+  const formulaIdsKey = useMemo(
+    () => formulas.map((f) => f.id).join(','),
+    [formulas]
   );
 
+  const formulaByIdRef = useRef(formulaById);
+  formulaByIdRef.current = formulaById;
+
+  const allFormulasRef = useRef(allFormulas);
+  allFormulasRef.current = allFormulas;
+
+  const [masteryMap, setMasteryMap] = useState<MasteryRecord>(() =>
+    buildMasteryRecord(formulas)
+  );
+
+  const queueRef = useRef<string[]>(
+    formulas.filter((f) => (f.masteryCount || 0) < 2).map((f) => f.id)
+  );
+
+  const [currentId, setCurrentId] = useState<string | null>(() => {
+    return queueRef.current[0] ?? null;
+  });
+  const [roundKey, setRoundKey] = useState(0);
+
+  // Пересобираем очередь только если изменился набор выбранных формул
+  useEffect(() => {
+    setMasteryMap(buildMasteryRecord(formulas));
+    const pending = formulas
+      .filter((f) => (f.masteryCount || 0) < 2)
+      .map((f) => f.id);
+    queueRef.current = pending;
+    setCurrentId(pending[0] ?? null);
+    setRoundKey((k) => k + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formulaIdsKey]);
+
   const currentFormula = useMemo(
-    () => (currentId ? formulaById.get(currentId) : null),
+    () => (currentId ? formulaById.get(currentId) ?? null : null),
     [currentId, formulaById]
   );
 
+  const fullAnswerNodes = useMemo(() => {
+    if (!currentFormula) return [];
+    const nodes = [...currentFormula.lhs];
+    const parts = currentFormula.rhsParts.filter((p) => p.length > 0);
+    parts.forEach((part, idx) => {
+      nodes.push({ type: 'operator', id: `eq-${idx}`, value: '=' });
+      nodes.push(...part);
+    });
+    return nodes;
+  }, [currentFormula]);
+
   const doneCount = useMemo(
-    () => Array.from(masteryMap.values()).filter((v) => v >= 2).length,
+    () => Object.values(masteryMap).filter((v) => v >= 2).length,
     [masteryMap]
   );
 
-  const allLearned = doneCount >= formulas.length;
+  const allLearned = formulas.length > 0 && doneCount >= formulas.length;
 
   const [puzzle, setPuzzle] = useState<FormulaPuzzle | null>(null);
-  const [placed, setPlaced] = useState<Record<string, TokenTile>>({});
-  const [tileGridPos, setTileGridPos] = useState<Map<string, number>>(new Map());
-  const [tileInSlot, setTileInSlot] = useState<Map<string, string>>(new Map());
-  const [slotTileId, setSlotTileId] = useState<Map<string, string>>(new Map());
-  const [wrongSlotIds, setWrongSlotIds] = useState<Set<string>>(new Set());
-  const [status, setStatus] = useState<'idle' | 'checking' | 'wrong' | 'correct'>('idle');
+  const [placed, setPlaced] = useState<PlacedRecord>({});
+  const [wrongSlotIds, setWrongSlotIds] = useState<SlotIdSet>(() => new Set());
+  const [status, setStatus] = useState<CheckStatus>('idle');
   const [flipped, setFlipped] = useState(false);
 
-  const dragRef = useRef<{ startX: number; startY: number; tileId: string; gridIndex: number; pointerType: string } | null>(null);
-  const [draggingTileId, setDraggingTileId] = useState<string | null>(null);
-  const [dragX, setDragX] = useState(0);
-  const [dragY, setDragY] = useState(0);
+  const dragRef = useRef<DragState | null>(null);
+  const [dragging, setDragging] = useState<DragState | null>(null);
   const [hoveredSlotId, setHoveredSlotId] = useState<string | null>(null);
-
+  const lastTapRef = useRef<{ slotId: string; time: number } | null>(null);
+  const nextTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (currentId) {
-      const f = formulaById.get(currentId);
-      if (!f) return;
-      const p = buildFormulaPuzzle(f, allFormulas, 12);
-      setPuzzle(p);
-      setPlaced({});
-      const gridMap = new Map<string, number>();
-      p.tiles.forEach((t, i) => gridMap.set(t.id, i));
-      setTileGridPos(gridMap);
-      setTileInSlot(new Map());
-      setSlotTileId(new Map());
-      setWrongSlotIds(new Set());
-      setStatus('idle');
-      setFlipped(false);
-    }
-  }, [currentId, formulaById, allFormulas]);
+    return () => {
+      if (nextTimerRef.current !== null) {
+        window.clearTimeout(nextTimerRef.current);
+      }
+    };
+  }, []);
 
+  // Генерируем пазл только при смене текущей формулы или переходе к новому раунду
+  useEffect(() => {
+    if (!currentId) {
+      setPuzzle(null);
+      return;
+    }
+    const f = formulaByIdRef.current.get(currentId);
+    if (!f) return;
+    const p = buildFormulaPuzzle(f, allFormulasRef.current, 12);
+    setPuzzle(p);
+    setPlaced({});
+    setWrongSlotIds(new Set());
+    setStatus('idle');
+    setFlipped(false);
+    dragRef.current = null;
+    setDragging(null);
+    setHoveredSlotId(null);
+  }, [currentId, roundKey]);
+
+  // Глобальный Drag-and-Drop (Pointer Events для мыши и сенсора)
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
-      if (!dragRef.current) return;
+      const d = dragRef.current;
+      if (!d) return;
       e.preventDefault();
-      const dx = e.clientX - dragRef.current.startX;
-      const dy = e.clientY - dragRef.current.startY;
-      setDragX(dx);
-      setDragY(dy);
+      const updated: DragState = { ...d, x: e.clientX, y: e.clientY };
+      dragRef.current = updated;
+      setDragging(updated);
 
-      const offsetY = dragRef.current.pointerType === 'touch' ? 36 : 0;
-      const centerX = e.clientX;
-      const centerY = e.clientY - offsetY;
-      let foundSlotId: string | null = null;
-      const slots = document.querySelectorAll<HTMLElement>('[data-slot-id]');
-      for (const slot of slots) {
-        const rect = slot.getBoundingClientRect();
-        if (
-          centerX >= rect.left - 6 &&
-          centerX <= rect.right + 6 &&
-          centerY >= rect.top - 6 &&
-          centerY <= rect.bottom + 6
-        ) {
-          foundSlotId = slot.dataset.slotId ?? null;
-          break;
-        }
-      }
-      setHoveredSlotId(foundSlotId);
+      const hit = findSlotAt(e.clientX, e.clientY - updated.offsetY);
+      setHoveredSlotId((prev) => (prev === hit ? prev : hit));
     };
+
     const onUp = (e: PointerEvent) => {
-      if (!dragRef.current) return;
+      const d = dragRef.current;
+      if (!d) return;
       e.preventDefault();
-      const { tileId } = dragRef.current;
-      const offsetY = dragRef.current.pointerType === 'touch' ? 36 : 0;
-      const centerX = e.clientX;
-      const centerY = e.clientY - offsetY;
-      let targetSlotId: string | null = null;
-      const slots = document.querySelectorAll<HTMLElement>('[data-slot-id]');
-      for (const slot of slots) {
-        const rect = slot.getBoundingClientRect();
-        if (
-          centerX >= rect.left - 6 &&
-          centerX <= rect.right + 6 &&
-          centerY >= rect.top - 6 &&
-          centerY <= rect.bottom + 6
-        ) {
-          targetSlotId = slot.dataset.slotId ?? null;
-          break;
-        }
-      }
 
-      setDraggingTileId(null);
-      setDragX(0);
-      setDragY(0);
-      setHoveredSlotId(null);
+      const movedDist = Math.hypot(e.clientX - d.startX, e.clientY - d.startY);
+      const targetSlotId = findSlotAt(e.clientX, e.clientY - d.offsetY);
+
       dragRef.current = null;
+      setDragging(null);
+      setHoveredSlotId(null);
 
-      if (!targetSlotId) return;
-      const currentSlotId = tileInSlot.get(tileId) ?? null;
-      if (targetSlotId === currentSlotId) return;
-
-      const tile = placed[targetSlotId];
-      if (tile) {
-        const oldTileId = slotTileId.get(targetSlotId);
-        setSlotTileId((prev) => {
-          const p = new Map(prev);
-          if (oldTileId) p.delete(oldTileId);
-          p.set(targetSlotId, tileId);
-          return p;
-        });
-        setTileInSlot((prev) => {
-          const p = new Map(prev);
-          p.delete(oldTileId ?? '');
-          p.set(tileId, targetSlotId);
-          return p;
-        });
-        setPlaced((prev) => {
-          const p = { ...prev };
-          if (currentSlotId) delete p[currentSlotId];
-          p[targetSlotId] = prev[tileId];
-          return p;
-        });
-      } else {
-        setSlotTileId((prev) => {
-          const p = new Map(prev);
-          if (currentSlotId) p.delete(currentSlotId);
-          p.set(targetSlotId, tileId);
-          return p;
-        });
-        setTileInSlot((prev) => {
-          const p = new Map(prev);
-          p.set(tileId, targetSlotId);
-          return p;
-        });
-        setPlaced((prev) => {
-          const p = { ...prev };
-          if (currentSlotId) delete p[currentSlotId];
-          p[targetSlotId] = prev[tileId];
-          return p;
-        });
+      // Двойной тап по занятому слоту (телефон и ПК)
+      if (d.fromSlotId && movedDist < 10 && targetSlotId === d.fromSlotId) {
+        const now = Date.now();
+        if (
+          lastTapRef.current &&
+          lastTapRef.current.slotId === d.fromSlotId &&
+          now - lastTapRef.current.time < 350
+        ) {
+          lastTapRef.current = null;
+          const slotToClear = d.fromSlotId;
+          setPlaced((prev) => {
+            const next = { ...prev };
+            delete next[slotToClear];
+            return next;
+          });
+          return;
+        }
+        lastTapRef.current = { slotId: d.fromSlotId, time: now };
+        return;
       }
+
+      lastTapRef.current = null;
+
+      setPlaced((prev) => {
+        if (d.fromSlotId === targetSlotId) return prev;
+        const next = { ...prev };
+        if (d.fromSlotId) delete next[d.fromSlotId];
+        if (targetSlotId) {
+          const occupant = next[targetSlotId];
+          if (d.fromSlotId && occupant) {
+            next[d.fromSlotId] = occupant;
+          }
+          next[targetSlotId] = d.tile;
+        }
+        return next;
+      });
     };
-    window.addEventListener('pointermove', onMove);
+
+    const onCancel = () => {
+      if (!dragRef.current) return;
+      dragRef.current = null;
+      setDragging(null);
+      setHoveredSlotId(null);
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: false });
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
     };
-  }, [tileInSlot, slotTileId, placed]);
+  }, []);
+
+  const advanceQueue = useCallback((finishedId: string, mastered: boolean) => {
+    const rest = queueRef.current.filter((id) => id !== finishedId);
+    const nextQueue = mastered ? rest : [...rest, finishedId];
+    queueRef.current = nextQueue;
+    setCurrentId(nextQueue[0] ?? null);
+    setRoundKey((k) => k + 1);
+  }, []);
 
   const goNext = useCallback(() => {
-    setFlipped(false);
-    setStatus('idle');
-    setWrongSlotIds(new Set());
-    setPlaced({});
-    setTileInSlot(new Map());
-    setSlotTileId(new Map());
     if (!currentId) return;
-    const m = masteryMap.get(currentId) || 0;
-    if (m >= 2) {
-      const idx = queue.indexOf(currentId);
-      if (idx >= 0) setQueue(queue.filter((id) => id !== currentId));
-      setCurrentId(queue.length > 1 ? (queue.find((_, i) => i !== idx) || null) : null);
-      return;
-    }
-    const next = queue.filter((id) => id !== currentId);
-    setQueue([...next, currentId]);
-    setCurrentId(next.length > 0 ? next[0] : null);
-  }, [currentId, queue, masteryMap]);
+    const m = masteryMap[currentId] ?? 0;
+    advanceQueue(currentId, m >= 2);
+  }, [currentId, masteryMap, advanceQueue]);
 
   const handleAnswer = useCallback(() => {
     if (!puzzle || !currentId || !currentFormula) return;
     const wrong = getWrongSlotIds(puzzle.skeleton, placed, currentFormula);
     setWrongSlotIds(wrong);
     const isCorrect = wrong.size === 0;
+
     if (isCorrect) {
       setStatus('correct');
-      const cur = masteryMap.get(currentId) || 0;
-      const next = Math.min(2, cur + 1);
-      setMasteryMap((prev) => {
-        const p2 = new Map(prev);
-        p2.set(currentId, next);
-        return p2;
-      });
-      void (db.formulas as any).update(currentId, {
+      const cur = masteryMap[currentId] ?? 0;
+      const nextMastery = Math.min(2, cur + 1);
+      setMasteryMap((prev) => ({ ...prev, [currentId]: nextMastery }));
+      updateFormulaStats(currentId, {
         totalAttempts: (currentFormula.totalAttempts || 0) + 1,
         correctAttempts: (currentFormula.correctAttempts || 0) + 1,
-        masteryCount: next,
+        masteryCount: nextMastery,
       });
-      setTimeout(() => {
-        const idx = queue.indexOf(currentId);
-        if (idx >= 0) setQueue(queue.filter((id) => id !== currentId));
-        setCurrentId(queue.length > 1 ? (queue.find((_, i) => i !== idx) || null) : null);
+
+      const finishedId = currentId;
+      nextTimerRef.current = window.setTimeout(() => {
+        advanceQueue(finishedId, nextMastery >= 2);
       }, 700);
     } else {
       setStatus('wrong');
       setFlipped(true);
-      const cur = masteryMap.get(currentId) || 0;
-      const next = Math.max(0, cur - 1);
-      setMasteryMap((prev) => {
-        const p2 = new Map(prev);
-        p2.set(currentId, next);
-        return p2;
-      });
-      void (db.formulas as any).update(currentId, {
+      const cur = masteryMap[currentId] ?? 0;
+      const nextMastery = Math.max(0, cur - 1);
+      setMasteryMap((prev) => ({ ...prev, [currentId]: nextMastery }));
+      updateFormulaStats(currentId, {
         totalAttempts: (currentFormula.totalAttempts || 0) + 1,
-        masteryCount: next,
+        masteryCount: nextMastery,
       });
     }
-  }, [puzzle, placed, currentId, currentFormula, masteryMap, queue, db]);
+  }, [puzzle, placed, currentId, currentFormula, masteryMap, advanceQueue]);
 
   const handleSkip = useCallback(() => {
     if (!currentId || !currentFormula) return;
     setStatus('wrong');
     setFlipped(true);
-    const cur = masteryMap.get(currentId) || 0;
-    const next = Math.max(0, cur - 1);
-    setMasteryMap((prev) => {
-      const p2 = new Map(prev);
-      p2.set(currentId, next);
-      return p2;
-    });
-    void (db.formulas as any).update(currentId, {
+    const cur = masteryMap[currentId] ?? 0;
+    const nextMastery = Math.max(0, cur - 1);
+    setMasteryMap((prev) => ({ ...prev, [currentId]: nextMastery }));
+    updateFormulaStats(currentId, {
       totalAttempts: (currentFormula.totalAttempts || 0) + 1,
-      masteryCount: next,
+      masteryCount: nextMastery,
     });
-  }, [currentId, masteryMap, currentFormula, db]);
+  }, [currentId, masteryMap, currentFormula]);
+
+  const startDrag = useCallback(
+    (e: React.PointerEvent, tile: TokenTile, fromSlotId: string | null) => {
+      if (status !== 'idle') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const offsetY = e.pointerType === 'touch' ? 36 : 0;
+      const initial: DragState = {
+        tile,
+        fromSlotId,
+        offsetY,
+        startX: e.clientX,
+        startY: e.clientY,
+        x: e.clientX,
+        y: e.clientY,
+      };
+      dragRef.current = initial;
+      setDragging(initial);
+      setHoveredSlotId(findSlotAt(e.clientX, e.clientY - offsetY));
+    },
+    [status]
+  );
 
   const allSlotsFilled = useMemo(() => {
     if (!puzzle) return false;
-    return puzzle.slotIds.every((sid) => !!placed[sid]);
+    return puzzle.slotIds.length > 0 && puzzle.slotIds.every((sid) => !!placed[sid]);
   }, [puzzle, placed]);
+
+  const tileList = useMemo(() => puzzle?.tiles ?? [], [puzzle?.tiles]);
 
   const renderTileNodes = (nodes: AstMathNode[]): React.ReactNode => {
     return nodes.map((n, i) => {
@@ -313,7 +356,9 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             <span
               key={i}
               className="italic font-serif"
-              style={{ fontFamily: "'Cambria Math', 'STIX Two Math', 'Times New Roman', Georgia, serif" }}
+              style={{
+                fontFamily: "'Cambria Math', 'STIX Two Math', 'Times New Roman', Georgia, serif",
+              }}
             >
               ν
             </span>
@@ -321,37 +366,43 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         }
         return <span key={i}>{n.value}</span>;
       }
-      if (n.type === 'sub')
+      if (n.type === 'sub') {
         return (
-          <sub key={i} className="text-[0.68em] leading-none align-baseline relative top-[0.28em]">
+          <sub
+            key={i}
+            className="text-[0.68em] leading-none align-baseline relative top-[0.28em]"
+          >
             {renderTileNodes(n.body)}
           </sub>
         );
-      if (n.type === 'sup')
+      }
+      if (n.type === 'sup') {
         return (
-          <sup key={i} className="text-[0.68em] leading-none align-baseline relative -top-[0.42em]">
+          <sup
+            key={i}
+            className="text-[0.68em] leading-none align-baseline relative -top-[0.42em]"
+          >
             {renderTileNodes(n.body)}
           </sup>
         );
+      }
       return <span key={i}>?</span>;
     });
   };
 
-
   const slotTileFont = (tile: TokenTile): string => {
     const keyLen = tile.key.replace(/\s/g, '').length;
     const hasFunc = tile.nodes.some((n) => n.type === 'func');
-    let font = 'text-[18px] leading-none font-serif';
-    if (keyLen === 3) font = 'text-[14px] leading-none font-serif';
-    if (keyLen >= 4 || hasFunc) font = 'text-[12px] leading-none tracking-tight font-serif';
-    return font;
+    if (hasFunc || keyLen >= 4) return 'text-[10px] leading-none tracking-tight font-serif';
+    if (keyLen === 3) return 'text-[13px] leading-none font-serif';
+    return 'text-[16px] leading-none font-serif';
   };
 
   const renderSkeleton = (node: SkeletonNode, index: number) => {
     switch (node.type) {
       case 'char':
         return (
-          <span key={index} className="mx-0.5 text-lg font-mono">
+          <span key={index} className="mx-0.5 text-xl font-serif">
             {node.value}
           </span>
         );
@@ -380,47 +431,43 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       case 'sum':
         return <span key={index} className="mx-0.5">Σ</span>;
       case 'slot': {
-        const tile = placed[node.slotId];
+        const placedTile = placed[node.slotId];
+        const isBeingDraggedFromHere =
+          dragging !== null && dragging.fromSlotId === node.slotId;
+        const visibleTile = isBeingDraggedFromHere ? undefined : placedTile;
+        const isHovered = dragging !== null && hoveredSlotId === node.slotId;
         const isWrong = wrongSlotIds.has(node.slotId) && status !== 'idle';
         const isCorrect = status === 'correct';
-        const isSlotHovered = hoveredSlotId === node.slotId;
+
         let cls =
-          'w-[46px] h-[46px] min-w-[46px] rounded-lg border-2 inline-flex items-center justify-center align-middle transition-colors';
-        if (isCorrect) cls += ' border-emerald-500 bg-emerald-500/15';
-        else if (isWrong) cls += ' border-rose-500 bg-rose-500/15';
-        else if (isSlotHovered) cls += ' border-[#14B8A6] bg-[#14B8A6]/10';
-        else cls += isDark ? ' border-[#2C484E] bg-transparent' : ' border-[#CBE3E6] bg-transparent';
+          'w-[38px] h-[38px] min-w-[38px] rounded-lg border-[1.5px] inline-flex items-center justify-center align-middle transition-colors touch-none select-none';
+        if (isCorrect) {
+          cls += ' border-emerald-500 bg-emerald-500/15';
+        } else if (isWrong) {
+          cls += ' border-rose-500 bg-rose-500/15';
+        } else if (isHovered) {
+          cls += ' border-[#0E7490] dark:border-[#14B8A6] bg-[#0E7490]/10 dark:bg-[#14B8A6]/15';
+        } else if (visibleTile) {
+          cls += ' border-[#89B0B7] dark:border-[#3A5D64] bg-[#F2F9FA] dark:bg-[#1B2E32] cursor-grab';
+        } else {
+          cls += ' border-[#6C8C92] dark:border-[#3A5960] bg-transparent';
+        }
+
         return (
           <div
             key={index}
             className={cls}
             data-slot-id={node.slotId}
-            onDoubleClick={() => {
-              if (status !== 'idle') return;
-              const tId = slotTileId.get(node.slotId);
-              if (!tId) return;
-              const t = placed[node.slotId];
-              if (!t) return;
-              setSlotTileId((prev) => {
-                const p = new Map(prev);
-                p.delete(node.slotId);
-                return p;
-              });
-              setTileInSlot((prev) => {
-                const p = new Map(prev);
-                p.delete(tId);
-                return p;
-              });
-              setPlaced((prev) => {
-                const p = { ...prev };
-                delete p[node.slotId];
-                return p;
-              });
+            onPointerDown={(e) => {
+              if (!placedTile) return;
+              startDrag(e, placedTile, node.slotId);
             }}
           >
-            {tile ? (
-              <span className={`text-[#102A2E] dark:text-[#E6F4F5] font-serif ${slotTileFont(tile)}`}>
-                {renderTileNodes(tile.nodes)}
+            {visibleTile ? (
+              <span
+                className={`text-[#102A2E] dark:text-[#E6F4F5] font-serif whitespace-nowrap ${slotTileFont(visibleTile)}`}
+              >
+                {renderTileNodes(visibleTile.nodes)}
               </span>
             ) : null}
           </div>
@@ -431,143 +478,96 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     }
   };
 
-
-  const onPointerDown = useCallback(
-    (e: React.PointerEvent, tileId: string, gridIndex: number) => {
-      if (status !== 'idle') return;
-      e.preventDefault();
-      e.currentTarget.setPointerCapture(e.pointerId);
-      dragRef.current = {
-        startX: e.clientX,
-        startY: e.clientY,
-        tileId,
-        gridIndex,
-        pointerType: e.pointerType,
-      };
-      setDraggingTileId(tileId);
-      setDragX(0);
-      setDragY(0);
-    },
-    [status]
-  );
-
-
-  const tileList = useMemo(() => {
-    return puzzle?.tiles ?? [];
-  }, [puzzle?.tiles]);
-
-  const renderBottom = () => {
-    if (allLearned) {
-      return (
-        <div className="flex flex-col items-center gap-3 p-6">
-          <p className="text-lg font-bold text-center">Все выбранные формулы изучены!</p>
-          <div className="grid grid-cols-2 gap-3 w-full max-w-xs">
-            <button
-              onClick={() => {
-                setMasteryMap(new Map(formulas.map((f) => [f.id, 0])));
-                setQueue(formulas.map((f) => f.id));
-                setCurrentId(formulas[0]?.id ?? null);
-                void db.formulas.toArray().then((fs) =>
-                  fs.forEach((f) => void (db.formulas as any).update(f.id, { masteryCount: 0 }))
-                );
-              }}
-              className="px-4 py-2 rounded-xl border border-[#D8ECEE] dark:border-[#243D42] text-[#4F6F75] dark:text-[#8FB3B8] text-sm transition-colors"
-            >
-              Начать заново
-            </button>
-            <button
-              onClick={onGoToCatalog}
-              className="px-4 py-2 rounded-xl bg-[#0E7490] text-white text-sm transition-colors hover:bg-[#0891B2]"
-            >
-              К формулам
-            </button>
-          </div>
-        </div>
-      );
-    }
-
-    if (status === 'wrong') {
-      return (
+  if (formulas.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 text-center p-4">
+        <p className="mb-4 text-center text-[#4F6F75] dark:text-[#8FB3B8]">
+          Выберите формулы галочками во вкладке «Формулы»
+        </p>
         <button
-          onClick={goNext}
+          onClick={onGoToCatalog}
           className="px-4 py-2 rounded-xl bg-[#0E7490] text-white text-sm transition-colors hover:bg-[#0891B2]"
         >
-          Дальше
-        </button>
-      );
-    }
-
-    return (
-      <div className="grid grid-cols-2 gap-3 w-full max-w-xs">
-        <button
-          onClick={handleSkip}
-          className="px-4 py-2 rounded-xl border border-[#D8ECEE] dark:border-[#243D42] text-[#4F6F75] dark:text-[#8FB3B8] text-sm transition-colors"
-        >
-          Пропустить
-        </button>
-        <button
-          onClick={handleAnswer}
-          disabled={!allSlotsFilled}
-          className="px-4 py-2 rounded-xl bg-[#0E7490] text-white text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          Ответить
+          К формулам
         </button>
       </div>
     );
-  };
+  }
 
-
-  if (!currentFormula || !puzzle) return null;
+  if (allLearned || !currentFormula || !puzzle) {
+    return (
+      <div className="w-full px-4 pt-6 flex flex-col items-center gap-4 text-center">
+        <p className="text-lg font-bold text-[#102A2E] dark:text-[#E6F4F5]">
+          Все выбранные формулы изучены!
+        </p>
+        <div className="grid grid-cols-2 gap-3 w-full max-w-xs">
+          <button
+            onClick={() => {
+              const allIds = formulas.map((f) => f.id);
+              const resetRec: MasteryRecord = {};
+              for (const id of allIds) resetRec[id] = 0;
+              queueRef.current = allIds;
+              setMasteryMap(resetRec);
+              setCurrentId(allIds[0] ?? null);
+              setRoundKey((k) => k + 1);
+              formulas.forEach((f) => {
+                updateFormulaStats(f.id, { masteryCount: 0 });
+              });
+            }}
+            className="px-4 py-2.5 rounded-xl border border-[#D8ECEE] dark:border-[#243D42] text-[#4F6F75] dark:text-[#8FB3B8] text-sm transition-colors"
+          >
+            Начать заново
+          </button>
+          <button
+            onClick={onGoToCatalog}
+            className="px-4 py-2.5 rounded-xl bg-[#0E7490] text-white text-sm transition-colors hover:bg-[#0891B2]"
+          >
+            К формулам
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-[calc(100vh-70px)] p-4 bg-transparent">
-      <div className="mb-2">
+    <div className="w-full px-4 pt-2 pb-2 flex flex-col overflow-hidden overscroll-none select-none touch-none">
+      <div className="mb-3">
         <div className="text-left text-sm font-medium mb-1.5 text-[#4F6F75] dark:text-[#8FB3B8]">
           Готово: {doneCount} / {formulas.length}
         </div>
         <div className="w-full bg-[#E2EEF0] dark:bg-[#162629] rounded-full h-2 overflow-hidden">
           <div
-            className="h-full bg-gradient-to-r from-[#0E7490] to-[#14B8A6]"
+            className="h-full bg-gradient-to-r from-[#0E7490] to-[#14B8A6] transition-all duration-300"
             style={{ width: `${(doneCount / formulas.length) * 100}%` }}
-          ></div>
+          />
         </div>
       </div>
 
-      {draggingTileId && puzzle && (
+      {dragging && (
         <div
           className="fixed pointer-events-none z-50"
           style={{
-            left: dragRef.current!.startX + dragX,
-            top:
-              dragRef.current!.startY +
-              dragY -
-              (dragRef.current!.pointerType === 'touch' ? 36 : 0),
-            transform: 'translate(-50%, -50%)',
-            opacity: 0.6,
+            left: dragging.x,
+            top: dragging.y - dragging.offsetY,
+            transform: 'translate(-50%, -50%) scale(1.06)',
           }}
         >
-          {(() => {
-            const dragTile = puzzle.tiles.find((t) => t.id === draggingTileId);
-            if (!dragTile) return null;
-            return (
-              <div
-                className={`w-[46px] h-[46px] rounded-lg border flex items-center justify-center ${tileBg}`}
-              >
-                <span className={slotTileFont(dragTile)}>
-                  {renderTileNodes(dragTile.nodes)}
-                </span>
-              </div>
-            );
-          })()}
+          <div
+            className={`w-[44px] h-[44px] rounded-lg flex items-center justify-center shadow-md opacity-90 ${tileBg}`}
+          >
+            <span className={slotTileFont(dragging.tile)}>
+              {renderTileNodes(dragging.tile.nodes)}
+            </span>
+          </div>
         </div>
       )}
 
       <div className="flex justify-center">
         <div
-          className="relative w-[320px] min-h-[340px] cursor-pointer grid"
+          className="relative w-full max-w-[340px] grid"
           style={{ perspective: '1200px' }}
           onClick={() => {
-            if (status === 'wrong' || status === 'correct') setFlipped(!flipped);
+            if (status === 'wrong' || status === 'correct') setFlipped((f) => !f);
           }}
         >
           <div
@@ -577,81 +577,96 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
               transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
             }}
           >
-            {/* лицевая сторона */}
+            {/* Лицевая сторона */}
             <div
-              className={`[grid-area:1/1] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 flex flex-col ${flipped ? 'pointer-events-none' : ''}`}
+              className={`[grid-area:1/1] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 flex flex-col gap-4 ${
+                flipped ? 'pointer-events-none' : ''
+              }`}
               style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
             >
-              <h3 className="text-center font-bold text-lg mb-3">{currentFormula.title}</h3>
-              <div className="grid grid-cols-6 gap-2 mb-3">
+              <h3 className="text-center font-bold text-lg text-[#102A2E] dark:text-[#E6F4F5]">
+                {currentFormula.title}
+              </h3>
+
+              <div className="grid grid-cols-6 gap-2">
                 {tileList.map((t) => {
-                  const idx = tileGridPos.get(t.id) ?? 0;
-                  const inSlot = tileInSlot.get(t.id);
-                  const isDragging = draggingTileId === t.id;
+                  const isPlaced = Object.values(placed).some((pt) => pt.id === t.id);
+                  const isBeingDragged = dragging?.tile.id === t.id;
+                  if (isPlaced || isBeingDragged) {
+                    return (
+                      <div
+                        key={t.id}
+                        className="w-full aspect-square rounded-lg p-1 bg-transparent"
+                      />
+                    );
+                  }
                   const keyLen = t.key.replace(/\s/g, '').length;
                   const hasFunc = t.nodes.some((n) => n.type === 'func');
                   let tileFont = 'text-[18px] leading-none';
                   if (keyLen === 3) tileFont = 'text-[14px] leading-none';
-                  if (keyLen >= 4 || hasFunc) tileFont = 'text-[12px] leading-none tracking-tight';
+                  if (keyLen >= 4 || hasFunc) tileFont = 'text-[11px] leading-none tracking-tight';
+
                   return (
                     <div
                       key={t.id}
-                      className={`w-full aspect-square rounded-lg p-1 flex items-center justify-center overflow-hidden whitespace-nowrap font-serif select-none touch-none ${tileBg} ${inSlot || isDragging ? 'opacity-0' : ''}`}
-                      onPointerDown={
-                        inSlot
-                          ? undefined
-                          : (e) => onPointerDown(e, t.id, idx)
-                      }
+                      className={`w-full aspect-square rounded-lg p-1 flex items-center justify-center overflow-hidden whitespace-nowrap font-serif select-none touch-none cursor-grab active:cursor-grabbing ${tileBg}`}
+                      onPointerDown={(e) => startDrag(e, t, null)}
                     >
-                      {!inSlot && (
-                        <span className={`${tileFont} font-serif`}>
-                          {renderTileNodes(t.nodes)}
-                        </span>
-                      )}
+                      <span className={`${tileFont} font-serif`}>
+                        {renderTileNodes(t.nodes)}
+                      </span>
                     </div>
                   );
                 })}
               </div>
-              <div className="flex-1 items-center justify-center min-h-[80px] flex flex-wrap gap-1 text-center">
-                <div className="inline-flex items-center gap-2 font-serif">
-                  <MathRenderer nodes={currentFormula.lhs} />
-                  <span className="text-xl font-medium">=</span>
+
+              <div className="flex-1 flex flex-wrap items-center justify-center gap-1.5 py-4 text-center">
+                <div className="inline-flex items-center gap-1.5 font-serif text-[#102A2E] dark:text-[#E6F4F5]">
+                  <MathRenderer
+                    nodes={currentFormula.lhs}
+                    className="text-[24px] leading-none font-serif"
+                  />
+                  <span className="text-[24px] leading-none font-serif">=</span>
                 </div>
                 {puzzle.skeleton.map(renderSkeleton)}
               </div>
-              <div className="ml-auto mb-2 flex gap-1">
+
+              <div className="ml-auto flex gap-1.5">
                 {[0, 1].map((i) => {
-                  const filled = i < (masteryMap.get(currentId!) || 0);
+                  const filled = i < (masteryMap[currentFormula.id] ?? 0);
                   return (
                     <div
                       key={i}
-                      className={`w-3.5 h-3.5 rounded-full border-2 border-[#0E7490] dark:border-[#14B8A6] ${filled ? 'bg-[#0E7490] dark:bg-[#14B8A6]' : 'bg-transparent'}`}
-                    ></div>
+                      className={`w-3.5 h-3.5 rounded-full border-2 border-[#0E7490] dark:border-[#14B8A6] ${
+                        filled ? 'bg-[#0E7490] dark:bg-[#14B8A6]' : 'bg-transparent'
+                      }`}
+                    />
                   );
                 })}
               </div>
             </div>
-            {/* обратная сторона */}
+
+            {/* Обратная сторона */}
             <div
-              className={`[grid-area:1/1] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 flex flex-col ${!flipped ? 'pointer-events-none' : ''}`}
+              className={`[grid-area:1/1] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 flex flex-col cursor-pointer ${
+                !flipped ? 'pointer-events-none' : ''
+              }`}
               style={{
                 backfaceVisibility: 'hidden',
                 WebkitBackfaceVisibility: 'hidden',
                 transform: 'rotateY(180deg)',
               }}
             >
-              <h3 className="text-center font-bold text-lg mb-3 text-[#102A2E] dark:text-[#E6F4F5]">Правильный ответ</h3>
-              <div className="flex-1 items-center justify-center min-h-[80px]">
+              <h3 className="text-center font-bold text-lg mb-3 text-[#102A2E] dark:text-[#E6F4F5]">
+                Правильный ответ
+              </h3>
+              <div className="flex items-center justify-center py-3">
                 <MathRenderer
-                  nodes={[
-                    ...currentFormula.lhs,
-                    { type: 'operator', id: 'eq', value: '=' },
-                    ...(currentFormula.rhsParts[0] || []),
-                  ]}
+                  nodes={fullAnswerNodes}
                   className="text-xl text-[#102A2E] dark:text-[#E6F4F5]"
                 />
               </div>
-              <div className="mt-3 max-h-44 overflow-y-auto pr-1 space-y-1">
+              <div className="mt-2 max-h-44 overflow-y-auto touch-pan-y pr-1 space-y-1">
                 {currentFormula.variables.map((variable) => (
                   <div
                     key={variable.tileKey}
@@ -675,9 +690,9 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                   </div>
                 ))}
               </div>
-              <div className="mt-3 text-center">
+              <div className="mt-auto pt-3 text-center">
                 <p className="text-xs text-[#4F6F75] dark:text-[#8FB3B8]">
-                  Нажмите на карточку, чтобы вернуться
+                  Нажмите на карточку, чтобы сравнить со своим ответом
                 </p>
               </div>
             </div>
@@ -685,8 +700,32 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         </div>
       </div>
 
-      <div className="mt-4 flex justify-center">{renderBottom()}</div>
+      <div className="mt-4 flex justify-center">
+        {status === 'wrong' ? (
+          <button
+            onClick={goNext}
+            className="w-full max-w-[340px] py-2.5 rounded-xl bg-[#0E7490] text-white text-sm font-medium transition-colors hover:bg-[#0891B2]"
+          >
+            Дальше
+          </button>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 w-full max-w-[340px]">
+            <button
+              onClick={handleSkip}
+              className="py-2.5 rounded-xl border border-[#D8ECEE] dark:border-[#243D42] text-[#4F6F75] dark:text-[#8FB3B8] text-sm font-medium transition-colors"
+            >
+              Пропустить
+            </button>
+            <button
+              onClick={handleAnswer}
+              disabled={!allSlotsFilled || status === 'correct'}
+              className="py-2.5 rounded-xl bg-[#0E7490] text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Ответить
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 };
-
