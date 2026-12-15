@@ -1,5 +1,5 @@
 import type { Formula } from '../types/models';
-import type { MathNode } from './formulaAst';
+import type { FuncNode, MathNode } from './formulaAst';
 import { fromMathNodes, serializeAst } from './formulaAst';
 
 export interface TokenTile {
@@ -9,19 +9,27 @@ export interface TokenTile {
 }
 
 export type SkeletonNode =
-  | { type: 'frac' }
-  | { type: 'sup' }
-  | { type: 'sub' }
-  | { type: 'sqrt' }
-  | { type: 'paren' }
-  | { type: 'func' }
-  | { type: 'deriv' }
-  | { type: 'integral' }
-  | { type: 'sum' }
-  | { type: 'limit' }
   | { type: 'char'; value: string }
-  | { type: 'vec' }
-  | { type: 'slot'; slotId: string; expectedKey: string; expectedNodes: MathNode[] };
+  | { type: 'slot'; slotId: string; expectedKey: string; expectedNodes: MathNode[] }
+  | { type: 'frac'; num: SkeletonNode[]; den: SkeletonNode[] }
+  | { type: 'sqrt'; index?: SkeletonNode[]; body: SkeletonNode[] }
+  | { type: 'paren'; bracket?: 'round' | 'square'; body: SkeletonNode[] }
+  | { type: 'abs'; body: SkeletonNode[] }
+  | { type: 'func'; name: FuncNode['name']; base?: SkeletonNode[]; arg: SkeletonNode[] }
+  | { type: 'diff'; target: SkeletonNode[]; variable?: SkeletonNode[] }
+  | { type: 'integral'; target: SkeletonNode[]; variable?: SkeletonNode[] }
+  | {
+      type: 'sum';
+      top: SkeletonNode[];
+      fromVar: SkeletonNode[];
+      fromVal: SkeletonNode[];
+      target: SkeletonNode[];
+      symbol?: '=' | '→';
+    }
+  | { type: 'limit'; variable: SkeletonNode[]; to: SkeletonNode[]; target: SkeletonNode[] }
+  | { type: 'sub'; body: SkeletonNode[] }
+  | { type: 'sup'; body: SkeletonNode[] }
+  | { type: 'vec'; body: SkeletonNode[] };
 
 export interface FormulaPuzzle {
   skeleton: SkeletonNode[];
@@ -29,208 +37,549 @@ export interface FormulaPuzzle {
   tiles: TokenTile[];
 }
 
-const nodeId = () => `slot_${Math.random().toString(36).slice(2, 9)}`;
+const makeSlotId = () => `slot_${Math.random().toString(36).slice(2, 9)}`;
+const makeTileId = () => `tile_${Math.random().toString(36).slice(2, 9)}`;
 
-function isOp(n: MathNode, value: string): boolean {
-  return n.type === 'char' && n.value === value;
+function isChar(n: MathNode | undefined, value: string): boolean {
+  return n?.type === 'char' && n.value === value;
 }
 
-function isMul(n: MathNode): boolean {
-  return isOp(n, '·') || isOp(n, '*') || isOp(n, '×');
+function isWhitespace(n: MathNode): boolean {
+  return n.type === 'char' && /^\s+$/.test(n.value);
+}
+
+function isMulOp(n: MathNode): boolean {
+  return n.type === 'char' && (n.value === '·' || n.value === '*' || n.value === '×');
+}
+
+function isAddSign(n: MathNode): boolean {
+  return n.type === 'char' && (n.value === '+' || n.value === '-' || n.value === '−' || n.value === '±');
+}
+
+function normalizeSign(value: string): string {
+  return value === '−' ? '-' : value;
+}
+
+function isDigitChar(n: MathNode | undefined): boolean {
+  return n?.type === 'char' && /^[0-9]+(?:\.[0-9]+)?$/.test(n.value);
+}
+
+function isLetterLikeChar(n: MathNode | undefined): boolean {
+  if (!n || n.type !== 'char') return false;
+  if (isWhitespace(n) || isMulOp(n) || isAddSign(n)) return false;
+  if (['=', ',', '…', '%', '(', ')', '[', ']', '|'].includes(n.value)) return false;
+  return !isDigitChar(n);
 }
 
 function keyOf(nodes: MathNode[]): string {
-  return serializeAst(nodes);
+  return serializeAst(nodes).replace(/\s+/g, '').trim();
 }
 
-function normalizeKey(key: string): string {
-  return key.replace(/\s+/g, ' ').trim();
+type TermUnit =
+  | { kind: 'atom'; nodes: MathNode[] }
+  | { kind: 'visible'; node: MathNode }
+  | { kind: 'structural'; node: MathNode };
+
+function isSingleAtom(nodes: MathNode[]): boolean {
+  const cleaned = nodes.filter((n) => !isWhitespace(n));
+  if (cleaned.length === 0) return false;
+  if (cleaned.some((n) => isAddSign(n) || isChar(n, '=') || isChar(n, '…'))) return false;
+  const units = tokenizeTerm(cleaned);
+  return units.length === 1 && units[0].kind === 'atom';
 }
 
-function tileId() {
-  return `tile_${Math.random().toString(36).slice(2, 9)}`;
-}
+function tokenizeTerm(nodes: MathNode[]): TermUnit[] {
+  const units: TermUnit[] = [];
+  let i = 0;
 
-function splitByMul(nodes: MathNode[]): MathNode[][] {
-  const groups: MathNode[][] = [];
-  let cur: MathNode[] = [];
-  for (const n of nodes) {
-    if (isMul(n)) {
-      if (cur.length) { groups.push(cur); cur = []; }
-    } else {
-      cur.push(n);
-    }
-  }
-  if (cur.length) groups.push(cur);
-  return groups;
-}
+  while (i < nodes.length) {
+    const n = nodes[i];
 
-function splitByAdd(nodes: MathNode[]): MathNode[][] {
-  const groups: MathNode[][] = [];
-  let cur: MathNode[] = [];
-  for (const n of nodes) {
-    if (isOp(n, '+') || isOp(n, '-') || isOp(n, '−')) {
-      if (cur.length) { groups.push(cur); cur = []; }
-      groups.push([n]);
-    } else {
-      cur.push(n);
-    }
-  }
-  if (cur.length) groups.push(cur);
-  return groups;
-}
-
-function isPlainNumber(n: MathNode): boolean {
-  if (n.type !== 'char') return false;
-  return /^[0-9.,]+$/.test(n.value);
-}
-
-function isPercentNumber(nodes: MathNode[]): boolean {
-  if (nodes.length < 2) return false;
-  const last = nodes[nodes.length - 1];
-  if (!isOp(last, '%')) return false;
-  return nodes.slice(0, -1).every(isPlainNumber);
-}
-
-function hasStructural(nodes: MathNode[]): boolean {
-  return nodes.some(n =>
-    n.type === 'frac' || n.type === 'sqrt' || n.type === 'paren' ||
-    n.type === 'func' || n.type === 'diff' || n.type === 'integral' ||
-    n.type === 'sum' || n.type === 'limit'
-  );
-}
-
-function isShortFuncArg(nodes: MathNode[]): boolean {
-  if (nodes.length !== 1) return false;
-  return nodes[0].type === 'char';
-}
-
-function collectTiles(slot: MathNode[]): { tiles: TokenTile[]; skeleton: SkeletonNode[] } {
-  const tiles: TokenTile[] = [];
-  const skeleton: SkeletonNode[] = [];
-
-  const pushChar = (n: MathNode) => {
-    skeleton.push({ type: 'char', value: n.type === 'char' ? n.value : '?' });
-  };
-
-  const pushSlot = (nodes: MathNode[]) => {
-    const id = nodeId();
-    const key = keyOf(nodes);
-    tiles.push({ id: tileId(), nodes, key });
-    skeleton.push({ type: 'slot', slotId: id, expectedKey: key, expectedNodes: nodes });
-  };
-
-  const emitGroup = (group: MathNode[]) => {
-    if (group.length === 0) return;
-    if (isPercentNumber(group)) { pushSlot(group); return; }
-    if (group.every(isPlainNumber)) {
-      for (const n of group) pushSlot([n]);
-      return;
-    }
-    if (hasStructural(group)) {
-      for (const n of group) {
-        if (n.type === 'frac') skeleton.push({ type: 'frac' });
-        else if (n.type === 'sqrt') skeleton.push({ type: 'sqrt' });
-        else if (n.type === 'paren') skeleton.push({ type: 'paren' });
-        else if (n.type === 'func') skeleton.push({ type: 'func' });
-        else if (n.type === 'diff') skeleton.push({ type: 'deriv' });
-        else if (n.type === 'integral') skeleton.push({ type: 'integral' });
-        else if (n.type === 'sum') skeleton.push({ type: 'sum' });
-        else if (n.type === 'limit') skeleton.push({ type: 'limit' });
-        else pushSlot([n]);
-      }
-      return;
-    }
-    let buf: MathNode[] = [];
-    const flush = () => { if (buf.length) { pushSlot(buf); buf = []; } };
-    for (const n of group) {
-      if (isPlainNumber(n)) { flush(); pushSlot([n]); }
-      else buf.push(n);
-    }
-    flush();
-  };
-
-  const terms = splitByAdd(slot);
-  for (let ti = 0; ti < terms.length; ti++) {
-    const term = terms[ti];
-    const isSign = term.length === 1 && (isOp(term[0], '+') || isOp(term[0], '-') || isOp(term[0], '−'));
-    if (isSign) {
-      pushChar(term[0]);
+    if (isWhitespace(n) || isMulOp(n)) {
+      i++;
       continue;
     }
-    const mulGroups = splitByMul(term);
-    for (let gi = 0; gi < mulGroups.length; gi++) {
-      const g = mulGroups[gi];
-      if (g.length === 1 && g[0].type === 'func' && isShortFuncArg(g[0].arg)) {
-        pushSlot(g);
-        continue;
-      }
-      if (g.length === 1 && g[0].type === 'func') {
-        skeleton.push({ type: 'func' });
-        const { tiles: innerTiles, skeleton: innerSk } = collectTiles(g[0].arg);
-        tiles.push(...innerTiles);
-        skeleton.push(...innerSk);
-        continue;
-      }
-      emitGroup(g);
+
+    // Нижнее троеточие "..." или "…" остаётся в скелете
+    if (isChar(n, '.') && isChar(nodes[i + 1], '.') && isChar(nodes[i + 2], '.')) {
+      units.push({ kind: 'visible', node: { type: 'char', value: '…' } });
+      i += 3;
+      continue;
     }
+    if (isChar(n, '…') || isChar(n, ',')) {
+      units.push({ kind: 'visible', node: n });
+      i++;
+      continue;
+    }
+
+    // Числа и проценты (отдельно от букв: 2π -> [2] и [π], но 100% -> [100%])
+    if (isDigitChar(n)) {
+      const atom: MathNode[] = [n];
+      i++;
+      while (i < nodes.length) {
+        const next = nodes[i];
+        if (isDigitChar(next)) {
+          atom.push(next);
+          i++;
+        } else if ((isChar(next, '.') || isChar(next, ',')) && isDigitChar(nodes[i + 1])) {
+          atom.push(next);
+          i++;
+        } else {
+          break;
+        }
+      }
+      if (isChar(nodes[i], '%')) {
+        atom.push(nodes[i]);
+        i++;
+      }
+      while (nodes[i]?.type === 'sup') {
+        atom.push(nodes[i]);
+        i++;
+      }
+      units.push({ kind: 'atom', nodes: atom });
+      continue;
+    }
+
+    // Δ + следующая величина (например ΔT, Δl, Δx₁)
+    if (isChar(n, 'Δ')) {
+      const atom: MathNode[] = [n];
+      i++;
+      if (isLetterLikeChar(nodes[i]) || nodes[i]?.type === 'vec') {
+        atom.push(nodes[i]);
+        i++;
+      }
+      while (nodes[i]?.type === 'sub' || nodes[i]?.type === 'sup') {
+        atom.push(nodes[i]);
+        i++;
+      }
+      units.push({ kind: 'atom', nodes: atom });
+      continue;
+    }
+
+    // Обычная величина / символ + её индексы и степени (q₁, r², R_З², F_А)
+    if (n.type === 'char') {
+      const atom: MathNode[] = [n];
+      i++;
+      while (nodes[i]?.type === 'sub' || nodes[i]?.type === 'sup') {
+        atom.push(nodes[i]);
+        i++;
+      }
+      units.push({ kind: 'atom', nodes: atom });
+      continue;
+    }
+
+    // Вектор — единая плитка вместе с возможными индексами/степенями
+    if (n.type === 'vec') {
+      const atom: MathNode[] = [n];
+      i++;
+      while (nodes[i]?.type === 'sub' || nodes[i]?.type === 'sup') {
+        atom.push(nodes[i]);
+        i++;
+      }
+      units.push({ kind: 'atom', nodes: atom });
+      continue;
+    }
+
+    // Модуль одиночной величины (|q₁|) — единая плитка, сложный модуль — в скелет
+    if (n.type === 'abs') {
+      if (isSingleAtom(n.body)) {
+        const atom: MathNode[] = [n];
+        i++;
+        while (nodes[i]?.type === 'sub' || nodes[i]?.type === 'sup') {
+          atom.push(nodes[i]);
+          i++;
+        }
+        units.push({ kind: 'atom', nodes: atom });
+      } else {
+        units.push({ kind: 'structural', node: n });
+        i++;
+      }
+      continue;
+    }
+
+    // Функция с коротким аргументом (sin α, cos φ, ln x) — единая плитка
+    if (n.type === 'func') {
+      if (isSingleAtom(n.arg) && (!n.base || n.base.length === 0 || isSingleAtom(n.base))) {
+        const atom: MathNode[] = [n];
+        i++;
+        while (nodes[i]?.type === 'sup') {
+          atom.push(nodes[i]);
+          i++;
+        }
+        units.push({ kind: 'atom', nodes: atom });
+      } else {
+        units.push({ kind: 'structural', node: n });
+        i++;
+      }
+      continue;
+    }
+
+    // Отдельно стоящие степени/индексы (например, после скобки (a+b)²)
+    if (n.type === 'sup' || n.type === 'sub') {
+      units.push({ kind: 'visible', node: n });
+      i++;
+      continue;
+    }
+
+    // Структурные конструкции: frac, sqrt, paren, diff, integral, sum, limit
+    units.push({ kind: 'structural', node: n });
+    i++;
   }
-  return { tiles, skeleton };
+
+  return units;
 }
 
-export function buildFormulaPuzzle(formula: Formula, allFormulas: Formula[], minTiles = 12): FormulaPuzzle {
-  const rhsChains: MathNode[][] = formula.rhsParts.filter(p => p.length > 0).map(fromMathNodes);
-  const tileMap = new Map<string, TokenTile>();
+function splitAdditive(nodes: MathNode[]): Array<{ sign: string; nodes: MathNode[] }> {
+  const terms: Array<{ sign: string; nodes: MathNode[] }> = [];
+  let currentSign = '+';
+  let cur: MathNode[] = [];
+
+  for (const n of nodes) {
+    if (isWhitespace(n)) continue;
+    if (isAddSign(n) && n.type === 'char') {
+      if (cur.length > 0) {
+        terms.push({ sign: currentSign, nodes: cur });
+        cur = [];
+      }
+      currentSign = normalizeSign(n.value);
+    } else {
+      cur.push(n);
+    }
+  }
+  if (cur.length > 0) {
+    terms.push({ sign: currentSign, nodes: cur });
+  }
+  return terms;
+}
+
+function toPlainSkeleton(nodes: MathNode[]): SkeletonNode[] {
+  const out: SkeletonNode[] = [];
+  for (const n of nodes) {
+    if (isWhitespace(n)) continue;
+    switch (n.type) {
+      case 'char':
+        out.push({ type: 'char', value: n.value });
+        break;
+      case 'sub':
+        out.push({ type: 'sub', body: toPlainSkeleton(n.body) });
+        break;
+      case 'sup':
+        out.push({ type: 'sup', body: toPlainSkeleton(n.body) });
+        break;
+      case 'vec':
+        out.push({ type: 'vec', body: toPlainSkeleton(n.body) });
+        break;
+      case 'frac':
+        out.push({ type: 'frac', num: toPlainSkeleton(n.num), den: toPlainSkeleton(n.den) });
+        break;
+      case 'sqrt':
+        out.push({
+          type: 'sqrt',
+          ...(n.index ? { index: toPlainSkeleton(n.index) } : {}),
+          body: toPlainSkeleton(n.body),
+        });
+        break;
+      case 'paren':
+        out.push({
+          type: 'paren',
+          ...(n.bracket ? { bracket: n.bracket } : {}),
+          body: toPlainSkeleton(n.body),
+        });
+        break;
+      case 'abs':
+        out.push({ type: 'abs', body: toPlainSkeleton(n.body) });
+        break;
+      case 'func':
+        out.push({
+          type: 'func',
+          name: n.name,
+          ...(n.base ? { base: toPlainSkeleton(n.base) } : {}),
+          arg: toPlainSkeleton(n.arg),
+        });
+        break;
+      case 'diff':
+        out.push({
+          type: 'diff',
+          target: toPlainSkeleton(n.target),
+          ...(n.variable ? { variable: toPlainSkeleton(n.variable) } : {}),
+        });
+        break;
+      case 'integral':
+        out.push({
+          type: 'integral',
+          target: toPlainSkeleton(n.target),
+          ...(n.variable ? { variable: toPlainSkeleton(n.variable) } : {}),
+        });
+        break;
+      case 'sum':
+        out.push({
+          type: 'sum',
+          top: toPlainSkeleton(n.top),
+          fromVar: toPlainSkeleton(n.fromVar),
+          fromVal: toPlainSkeleton(n.fromVal),
+          target: toPlainSkeleton(n.target),
+          ...(n.symbol ? { symbol: n.symbol } : {}),
+        });
+        break;
+      case 'limit':
+        out.push({
+          type: 'limit',
+          variable: toPlainSkeleton(n.variable),
+          to: toPlainSkeleton(n.to),
+          target: toPlainSkeleton(n.target),
+        });
+        break;
+    }
+  }
+  return out;
+}
+
+function buildSkeletonRecursive(
+  nodes: MathNode[],
+  tiles: TokenTile[],
+  slotIds: string[]
+): SkeletonNode[] {
+  const skeleton: SkeletonNode[] = [];
+  const terms = splitAdditive(nodes);
+
+  const pushSlot = (atomNodes: MathNode[]) => {
+    const id = makeSlotId();
+    const key = keyOf(atomNodes);
+    tiles.push({ id: makeTileId(), nodes: atomNodes, key });
+    slotIds.push(id);
+    skeleton.push({ type: 'slot', slotId: id, expectedKey: key, expectedNodes: atomNodes });
+  };
+
+  terms.forEach((term, idx) => {
+    if (idx > 0 || term.sign !== '+') {
+      skeleton.push({ type: 'char', value: term.sign === '-' ? '−' : term.sign });
+    }
+
+    const units = tokenizeTerm(term.nodes);
+    for (const unit of units) {
+      if (unit.kind === 'atom') {
+        pushSlot(unit.nodes);
+        continue;
+      }
+
+      if (unit.kind === 'visible') {
+        const vn = unit.node;
+        if (vn.type === 'char') {
+          skeleton.push({ type: 'char', value: vn.value });
+        } else if (vn.type === 'sup') {
+          skeleton.push({ type: 'sup', body: toPlainSkeleton(vn.body) });
+        } else if (vn.type === 'sub') {
+          skeleton.push({ type: 'sub', body: toPlainSkeleton(vn.body) });
+        }
+        continue;
+      }
+
+      const sn = unit.node;
+      switch (sn.type) {
+        case 'frac':
+          skeleton.push({
+            type: 'frac',
+            num: buildSkeletonRecursive(sn.num, tiles, slotIds),
+            den: buildSkeletonRecursive(sn.den, tiles, slotIds),
+          });
+          break;
+        case 'sqrt':
+          skeleton.push({
+            type: 'sqrt',
+            ...(sn.index && sn.index.length > 0 ? { index: toPlainSkeleton(sn.index) } : {}),
+            body: buildSkeletonRecursive(sn.body, tiles, slotIds),
+          });
+          break;
+        case 'paren':
+          skeleton.push({
+            type: 'paren',
+            ...(sn.bracket ? { bracket: sn.bracket } : {}),
+            body: buildSkeletonRecursive(sn.body, tiles, slotIds),
+          });
+          break;
+        case 'abs':
+          skeleton.push({
+            type: 'abs',
+            body: buildSkeletonRecursive(sn.body, tiles, slotIds),
+          });
+          break;
+        case 'func':
+          skeleton.push({
+            type: 'func',
+            name: sn.name,
+            ...(sn.base && sn.base.length > 0 ? { base: toPlainSkeleton(sn.base) } : {}),
+            arg: buildSkeletonRecursive(sn.arg, tiles, slotIds),
+          });
+          break;
+        case 'diff':
+          skeleton.push({
+            type: 'diff',
+            target: buildSkeletonRecursive(sn.target, tiles, slotIds),
+            ...(sn.variable && sn.variable.length > 0 ? { variable: toPlainSkeleton(sn.variable) } : {}),
+          });
+          break;
+        case 'integral':
+          skeleton.push({
+            type: 'integral',
+            target: buildSkeletonRecursive(sn.target, tiles, slotIds),
+            ...(sn.variable && sn.variable.length > 0 ? { variable: toPlainSkeleton(sn.variable) } : {}),
+          });
+          break;
+        case 'sum':
+          skeleton.push({
+            type: 'sum',
+            top: toPlainSkeleton(sn.top),
+            fromVar: toPlainSkeleton(sn.fromVar),
+            fromVal: toPlainSkeleton(sn.fromVal),
+            target: buildSkeletonRecursive(sn.target, tiles, slotIds),
+            ...(sn.symbol ? { symbol: sn.symbol } : {}),
+          });
+          break;
+        case 'limit':
+          skeleton.push({
+            type: 'limit',
+            variable: toPlainSkeleton(sn.variable),
+            to: toPlainSkeleton(sn.to),
+            target: buildSkeletonRecursive(sn.target, tiles, slotIds),
+          });
+          break;
+      }
+    }
+  });
+
+  return skeleton;
+}
+
+function generateTrapTiles(answerTiles: TokenTile[]): MathNode[][] {
+  const traps: MathNode[][] = [];
+
+  for (const tile of answerTiles) {
+    const nodes = tile.nodes;
+    // Ловушка: если есть степень (r²), подкидываем без степени (r)
+    const hasSup = nodes.some((n) => n.type === 'sup');
+    if (hasSup) {
+      const withoutSup = nodes.filter((n) => n.type !== 'sup');
+      if (withoutSup.length > 0) traps.push(withoutSup);
+    } else if (nodes.length >= 1 && nodes[0].type === 'char' && /^[A-Za-zА-Яа-яα-ωΑ-Ω]$/.test(nodes[0].value)) {
+      // И наоборот — для обычной буквы можно подкинуть квадрат
+      traps.push([...nodes, { type: 'sup', body: [{ type: 'char', value: '2' }] }]);
+    }
+
+    // Ловушка для тригонометрии: sin ↔ cos, tg ↔ ctg
+    if (nodes.length === 1 && nodes[0].type === 'func') {
+      const fn = nodes[0];
+      const swapMap: Partial<Record<FuncNode['name'], FuncNode['name']>> = {
+        sin: 'cos',
+        cos: 'sin',
+        tg: 'ctg',
+        ctg: 'tg',
+      };
+      const swapped = swapMap[fn.name];
+      if (swapped) {
+        traps.push([{ ...fn, name: swapped }]);
+      }
+    }
+  }
+
+  return traps;
+}
+
+function collectFormulaAtoms(nodes: MathNode[], out: MathNode[][]): void {
+  const terms = splitAdditive(nodes);
+  for (const term of terms) {
+    const units = tokenizeTerm(term.nodes);
+    for (const u of units) {
+      if (u.kind === 'atom') {
+        out.push(u.nodes);
+      } else if (u.kind === 'structural') {
+        const sn = u.node;
+        if (sn.type === 'frac') {
+          collectFormulaAtoms(sn.num, out);
+          collectFormulaAtoms(sn.den, out);
+        } else if (sn.type === 'sqrt' || sn.type === 'paren' || sn.type === 'abs') {
+          collectFormulaAtoms(sn.body, out);
+        } else if (sn.type === 'func') {
+          collectFormulaAtoms(sn.arg, out);
+        } else if (sn.type === 'diff' || sn.type === 'integral' || sn.type === 'sum' || sn.type === 'limit') {
+          collectFormulaAtoms(sn.target, out);
+        }
+      }
+    }
+  }
+}
+
+export function buildFormulaPuzzle(
+  formula: Formula,
+  allFormulas: Formula[],
+  minTiles = 12
+): FormulaPuzzle {
+  const rhsChains: MathNode[][] = formula.rhsParts
+    .filter((p) => p.length > 0)
+    .map(fromMathNodes);
+
+  const answerTiles: TokenTile[] = [];
   const skeleton: SkeletonNode[] = [];
   const slotIds: string[] = [];
 
   for (let ci = 0; ci < rhsChains.length; ci++) {
     if (ci > 0) skeleton.push({ type: 'char', value: '=' });
-    const { tiles, skeleton: partSk } = collectTiles(rhsChains[ci]);
-    for (const t of tiles) if (!tileMap.has(t.key)) tileMap.set(t.key, t);
-    for (const sn of partSk) {
-      if (sn.type === 'slot') slotIds.push(sn.slotId);
-      skeleton.push(sn);
-    }
+    const partSkeleton = buildSkeletonRecursive(rhsChains[ci], answerTiles, slotIds);
+    skeleton.push(...partSkeleton);
   }
 
-  const answerTiles = [...tileMap.values()];
-  const trapByKey: Record<string, string[]> = { 'r²': ['r'], 'cos α': ['sin α'], 'q₁': ['q₂'] };
-  const trapKeys: string[] = [];
-  for (const t of answerTiles) { const tr = trapByKey[t.key]; if (tr) trapKeys.push(...tr); }
+  const targetCount = Math.max(minTiles, answerTiles.length);
+  const allTiles: TokenTile[] = [...answerTiles];
+  const usedKeys = new Set(answerTiles.map((t) => keyOf(t.nodes)));
 
-  const reserve = ['m', 'v', 't', 'F', 'a', 'U', 'I', 'R', 'T', 'p', 'V', 'ρ', 'g', 'h', '2', 'π', '100%'];
-  const tileSet = new Set(answerTiles.map(t => t.key));
-  for (const k of trapKeys) if (!tileSet.has(k)) { tileSet.add(k); reserve.push(k); }
+  const tryAddCandidate = (nodes: MathNode[]): boolean => {
+    const key = keyOf(nodes);
+    if (!key || usedKeys.has(key)) return false;
+    usedKeys.add(key);
+    allTiles.push({ id: makeTileId(), nodes, key });
+    return true;
+  };
 
-  const extraKeys = new Set<string>();
+  // 1. Сначала добавляем до 3 умных ловушек (r рядом с r², cos α рядом с sin α)
+  const traps = generateTrapTiles(answerTiles);
+  for (let i = traps.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [traps[i], traps[j]] = [traps[j], traps[i]];
+  }
+  let trapsAdded = 0;
+  for (const trapNodes of traps) {
+    if (allTiles.length >= targetCount || trapsAdded >= 3) break;
+    if (tryAddCandidate(trapNodes)) trapsAdded++;
+  }
+
+  // 2. Затем реальные атомы из других формул базы
+  const pool: MathNode[][] = [];
   for (const f of allFormulas) {
     if (f.id === formula.id) continue;
     for (const part of [f.lhs, ...f.rhsParts]) {
-      for (const n of fromMathNodes(part)) {
-        if (n.type === 'char' && /^[A-Za-zА-Яа-я]$/.test(n.value)) extraKeys.add(n.value);
-      }
+      collectFormulaAtoms(fromMathNodes(part), pool);
     }
   }
-  for (const k of extraKeys) if (!tileSet.has(k)) { tileSet.add(k); reserve.push(k); }
-  for (const k of reserve) if (!tileSet.has(k)) tileSet.add(k);
-
-  const allTiles = [...answerTiles];
-  const addedKeys = new Set(answerTiles.map(t => normalizeKey(t.key)));
-  let attempts = 0;
-  const maxAttempts = Math.max(reserve.length * 4 + 10, 100);
-  while (
-    allTiles.length < Math.max(minTiles, answerTiles.length) &&
-    attempts < maxAttempts
-  ) {
-    attempts++;
-    const k = reserve[Math.floor(Math.random() * reserve.length)];
-    const nk = normalizeKey(k);
-    if (addedKeys.has(nk)) continue;
-    allTiles.push({ id: tileId(), nodes: [{ type: 'char', value: k }], key: k });
-    addedKeys.add(nk);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  for (const cand of pool) {
+    if (allTiles.length >= targetCount) break;
+    tryAddCandidate(cand);
   }
 
+  // 3. Резервный набор физических символов, если в базе ещё мало формул
+  const reserve = ['m', 't', 'F', 'a', 'U', 'I', 'R', 'T', 'p', 'V', 'ρ', 'g', 'h', '2', 'π', '100%'];
+  for (let i = reserve.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [reserve[i], reserve[j]] = [reserve[j], reserve[i]];
+  }
+  for (const sym of reserve) {
+    if (allTiles.length >= targetCount) break;
+    tryAddCandidate([{ type: 'char', value: sym }]);
+  }
+
+  // Финальное перемешивание (Fisher-Yates)
   for (let i = allTiles.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [allTiles[i], allTiles[j]] = [allTiles[j], allTiles[i]];
@@ -239,71 +588,291 @@ export function buildFormulaPuzzle(formula: Formula, allFormulas: Formula[], min
   return { skeleton, slotIds, tiles: allTiles };
 }
 
-export function slotsEqual(a: MathNode[], b: MathNode[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (keyOf([a[i]]) !== keyOf([b[i]])) return false;
+// --- Канонизация и коммутативная проверка ---
+
+function canonicalizeUnit(unit: TermUnit): string {
+  if (unit.kind === 'atom') {
+    return keyOf(unit.nodes);
   }
-  return true;
+  if (unit.kind === 'visible') {
+    return keyOf([unit.node]);
+  }
+  const n = unit.node;
+  switch (n.type) {
+    case 'frac':
+      return `frac(${canonicalizeAst(n.num)},${canonicalizeAst(n.den)})`;
+    case 'sqrt':
+      return n.index && n.index.length > 0
+        ? `root(${canonicalizeAst(n.index)},${canonicalizeAst(n.body)})`
+        : `sqrt(${canonicalizeAst(n.body)})`;
+    case 'paren':
+      return `(${canonicalizeAst(n.body)})`;
+    case 'abs':
+      return `abs(${canonicalizeAst(n.body)})`;
+    case 'func':
+      return n.base && n.base.length > 0
+        ? `${n.name}_(${canonicalizeAst(n.base)})(${canonicalizeAst(n.arg)})`
+        : `${n.name}(${canonicalizeAst(n.arg)})`;
+    case 'diff':
+      return n.variable && n.variable.length > 0
+        ? `diff(${canonicalizeAst(n.target)},${canonicalizeAst(n.variable)})`
+        : `diff(${canonicalizeAst(n.target)})`;
+    case 'integral':
+      return n.variable && n.variable.length > 0
+        ? `int(${canonicalizeAst(n.target)},${canonicalizeAst(n.variable)})`
+        : `int(${canonicalizeAst(n.target)})`;
+    case 'sum':
+      return `sum(${canonicalizeAst(n.top)},${canonicalizeAst(n.fromVar)},${canonicalizeAst(n.fromVal)},${canonicalizeAst(n.target)})`;
+    case 'limit':
+      return `lim(${canonicalizeAst(n.variable)},${canonicalizeAst(n.to)},${canonicalizeAst(n.target)})`;
+    default:
+      return keyOf([n]);
+  }
 }
 
-function normalizedChain(nodes: MathNode[]): string {
-  return splitByAdd(nodes).map(g => {
-    const hasMul = g.some(isMul);
-    const hasAdd = g.some(n => isOp(n, '+') || isOp(n, '-') || isOp(n, '−'));
-    if (hasMul && !hasAdd) return flatMulKeys(g).join(',');
-    if (hasAdd) return flatAddKeys(g).join(',');
-    return keyOf(g);
-  }).sort().join('|');
+function canonicalizeAst(nodes: MathNode[]): string {
+  const terms = splitAdditive(nodes);
+  const canonicalTerms = terms.map((term) => {
+    const units = tokenizeTerm(term.nodes);
+    const factors = units.map(canonicalizeUnit).sort();
+    return `${term.sign}(${factors.join('*')})`;
+  });
+  return canonicalTerms.sort().join('|');
 }
 
-function flatMulKeys(nodes: MathNode[]): string[] {
-  return splitByMul(nodes).map(g => keyOf(g)).sort();
-}
-
-function flatAddKeys(nodes: MathNode[]): string[] {
-  return splitByAdd(nodes).map(g => keyOf(g)).sort();
-}
-
-export function checkPuzzleAnswer(skeleton: SkeletonNode[], placed: Record<string, TokenTile>, formula: Formula): boolean {
-  const rhsChains: MathNode[][] = formula.rhsParts.filter(p => p.length > 0).map(fromMathNodes);
-  const built: MathNode[][] = [];
-  let cur: MathNode[] = [];
+function reconstructAst(skeleton: SkeletonNode[], placed: Record<string, TokenTile>): MathNode[] {
+  const out: MathNode[] = [];
   for (const sn of skeleton) {
-    if (sn.type === 'char' && sn.value === '=') { built.push(cur); cur = []; }
-    else if (sn.type === 'slot') {
-      const t = placed[sn.slotId];
-      cur.push(...(t ? t.nodes : []));
-    } else {
-      cur.push({ type: 'char', value: sn.type });
+    switch (sn.type) {
+      case 'slot': {
+        const tile = placed[sn.slotId];
+        if (tile) out.push(...tile.nodes);
+        break;
+      }
+      case 'char':
+        out.push({ type: 'char', value: sn.value });
+        break;
+      case 'frac':
+        out.push({
+          type: 'frac',
+          num: reconstructAst(sn.num, placed),
+          den: reconstructAst(sn.den, placed),
+        });
+        break;
+      case 'sqrt':
+        out.push({
+          type: 'sqrt',
+          ...(sn.index ? { index: reconstructAst(sn.index, placed) } : {}),
+          body: reconstructAst(sn.body, placed),
+        });
+        break;
+      case 'paren':
+        out.push({
+          type: 'paren',
+          ...(sn.bracket ? { bracket: sn.bracket } : {}),
+          body: reconstructAst(sn.body, placed),
+        });
+        break;
+      case 'abs':
+        out.push({ type: 'abs', body: reconstructAst(sn.body, placed) });
+        break;
+      case 'func':
+        out.push({
+          type: 'func',
+          name: sn.name,
+          ...(sn.base ? { base: reconstructAst(sn.base, placed) } : {}),
+          arg: reconstructAst(sn.arg, placed),
+        });
+        break;
+      case 'diff':
+        out.push({
+          type: 'diff',
+          target: reconstructAst(sn.target, placed),
+          ...(sn.variable ? { variable: reconstructAst(sn.variable, placed) } : {}),
+        });
+        break;
+      case 'integral':
+        out.push({
+          type: 'integral',
+          target: reconstructAst(sn.target, placed),
+          ...(sn.variable ? { variable: reconstructAst(sn.variable, placed) } : {}),
+        });
+        break;
+      case 'sum':
+        out.push({
+          type: 'sum',
+          top: reconstructAst(sn.top, placed),
+          fromVar: reconstructAst(sn.fromVar, placed),
+          fromVal: reconstructAst(sn.fromVal, placed),
+          target: reconstructAst(sn.target, placed),
+          ...(sn.symbol ? { symbol: sn.symbol } : {}),
+        });
+        break;
+      case 'limit':
+        out.push({
+          type: 'limit',
+          variable: reconstructAst(sn.variable, placed),
+          to: reconstructAst(sn.to, placed),
+          target: reconstructAst(sn.target, placed),
+        });
+        break;
+      case 'sub':
+        out.push({ type: 'sub', body: reconstructAst(sn.body, placed) });
+        break;
+      case 'sup':
+        out.push({ type: 'sup', body: reconstructAst(sn.body, placed) });
+        break;
+      case 'vec':
+        out.push({ type: 'vec', body: reconstructAst(sn.body, placed) });
+        break;
     }
   }
-  built.push(cur);
-  if (built.length !== rhsChains.length) return false;
-  const restBuilt = built.map(normalizedChain);
-  const restChain = rhsChains.map(normalizedChain);
-  if (restBuilt.length !== restChain.length) return false;
-  const used = new Array(restChain.length).fill(false);
-  for (const bk of restBuilt) {
-    let found = -1;
-    for (let i = 0; i < restChain.length; i++) {
-      if (!used[i] && restChain[i] === bk) { found = i; break; }
+  return out;
+}
+
+function splitSkeletonByEq(skeleton: SkeletonNode[]): SkeletonNode[][] {
+  const parts: SkeletonNode[][] = [[]];
+  for (const sn of skeleton) {
+    if (sn.type === 'char' && sn.value === '=') {
+      parts.push([]);
+    } else {
+      parts[parts.length - 1].push(sn);
     }
-    if (found === -1) return false;
-    used[found] = true;
+  }
+  return parts;
+}
+
+function hasAnyEmptySlot(skeleton: SkeletonNode[], placed: Record<string, TokenTile>): boolean {
+  for (const sn of skeleton) {
+    if (sn.type === 'slot' && !placed[sn.slotId]) return true;
+    if (sn.type === 'frac' && (hasAnyEmptySlot(sn.num, placed) || hasAnyEmptySlot(sn.den, placed))) return true;
+    if (sn.type === 'sqrt' && hasAnyEmptySlot(sn.body, placed)) return true;
+    if (sn.type === 'paren' && hasAnyEmptySlot(sn.body, placed)) return true;
+    if (sn.type === 'abs' && hasAnyEmptySlot(sn.body, placed)) return true;
+    if (sn.type === 'func' && hasAnyEmptySlot(sn.arg, placed)) return true;
+    if ((sn.type === 'diff' || sn.type === 'integral' || sn.type === 'sum' || sn.type === 'limit') && hasAnyEmptySlot(sn.target, placed)) return true;
+  }
+  return false;
+}
+
+export function checkPuzzleAnswer(
+  skeleton: SkeletonNode[],
+  placed: Record<string, TokenTile>,
+  formula: Formula
+): boolean {
+  if (hasAnyEmptySlot(skeleton, placed)) return false;
+
+  const rhsChains = formula.rhsParts.filter((p) => p.length > 0).map(fromMathNodes);
+  const skeletonParts = splitSkeletonByEq(skeleton);
+  if (skeletonParts.length !== rhsChains.length) return false;
+
+  const builtCanon = skeletonParts.map((part) => canonicalizeAst(reconstructAst(part, placed)));
+  const expectedCanon = rhsChains.map(canonicalizeAst);
+
+  const used = new Array<boolean>(expectedCanon.length).fill(false);
+  for (const bk of builtCanon) {
+    const idx = expectedCanon.findIndex((ek, i) => !used[i] && ek === bk);
+    if (idx === -1) return false;
+    used[idx] = true;
   }
   return true;
 }
 
-export function getWrongSlotIds(skeleton: SkeletonNode[], placed: Record<string, TokenTile>, formula: Formula): Set<string> {
+function collectWrongInSequence(
+  nodes: SkeletonNode[],
+  placed: Record<string, TokenTile>,
+  wrong: Set<string>
+): void {
+  // Разбиваем последовательность на слагаемые по +, -, −, ±
+  const terms: Array<{ sign: string; items: SkeletonNode[] }> = [];
+  let curSign = '+';
+  let curItems: SkeletonNode[] = [];
+
+  for (const sn of nodes) {
+    if (sn.type === 'char' && ['+', '-', '−', '±'].includes(sn.value)) {
+      if (curItems.length > 0) {
+        terms.push({ sign: curSign, items: curItems });
+        curItems = [];
+      }
+      curSign = normalizeSign(sn.value);
+    } else {
+      curItems.push(sn);
+    }
+  }
+  if (curItems.length > 0) {
+    terms.push({ sign: curSign, items: curItems });
+  }
+
+  // Однослотовые слагаемые с одинаковым знаком '+' можно переставлять между собой
+  const plusSingleSlots: Array<Extract<SkeletonNode, { type: 'slot' }>> = [];
+  const otherTerms: Array<{ sign: string; items: SkeletonNode[] }> = [];
+
+  for (const term of terms) {
+    if (term.sign === '+' && term.items.length === 1 && term.items[0].type === 'slot') {
+      plusSingleSlots.push(term.items[0]);
+    } else {
+      otherTerms.push(term);
+    }
+  }
+
+  const checkSlotMultiset = (slots: Array<Extract<SkeletonNode, { type: 'slot' }>>) => {
+    const expectedCounts = new Map<string, number>();
+    for (const s of slots) {
+      expectedCounts.set(s.expectedKey, (expectedCounts.get(s.expectedKey) ?? 0) + 1);
+    }
+    for (const s of slots) {
+      const placedTile = placed[s.slotId];
+      const placedKey = placedTile ? keyOf(placedTile.nodes) : '';
+      const remaining = expectedCounts.get(placedKey) ?? 0;
+      if (remaining > 0) {
+        expectedCounts.set(placedKey, remaining - 1);
+      } else {
+        wrong.add(s.slotId);
+      }
+    }
+  };
+
+  if (plusSingleSlots.length > 0) {
+    checkSlotMultiset(plusSingleSlots);
+  }
+
+  for (const term of otherTerms) {
+    const directSlots: Array<Extract<SkeletonNode, { type: 'slot' }>> = [];
+    for (const item of term.items) {
+      if (item.type === 'slot') {
+        directSlots.push(item);
+      } else if (item.type === 'frac') {
+        collectWrongInSequence(item.num, placed, wrong);
+        collectWrongInSequence(item.den, placed, wrong);
+      } else if (item.type === 'sqrt' || item.type === 'paren' || item.type === 'abs') {
+        collectWrongInSequence(item.body, placed, wrong);
+      } else if (item.type === 'func') {
+        collectWrongInSequence(item.arg, placed, wrong);
+      } else if (
+        item.type === 'diff' ||
+        item.type === 'integral' ||
+        item.type === 'sum' ||
+        item.type === 'limit'
+      ) {
+        collectWrongInSequence(item.target, placed, wrong);
+      }
+    }
+    if (directSlots.length > 0) {
+      checkSlotMultiset(directSlots);
+    }
+  }
+}
+
+export function getWrongSlotIds(
+  skeleton: SkeletonNode[],
+  placed: Record<string, TokenTile>,
+  formula: Formula
+): Set<string> {
   if (checkPuzzleAnswer(skeleton, placed, formula)) return new Set();
   const wrong = new Set<string>();
-  for (const sn of skeleton) {
-    if (sn.type === 'slot') {
-      const t = placed[sn.slotId];
-      if (!t || t.key !== sn.expectedKey) wrong.add(sn.slotId);
-    }
+  const parts = splitSkeletonByEq(skeleton);
+  for (const part of parts) {
+    collectWrongInSequence(part, placed, wrong);
   }
   return wrong;
 }
-

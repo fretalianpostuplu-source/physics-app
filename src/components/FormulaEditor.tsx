@@ -356,7 +356,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                       e.stopPropagation();
                       setCursor({ path: [...path, `${i}:num`], index: n.num.length });
                     }}
-                    className="self-end inline-flex items-center justify-center pb-0.5 min-w-7 px-1 text-center"
+                    className="self-end inline-flex items-center justify-center pt-[0.25em] pb-0.5 min-w-7 px-1 text-center"
                   >
                     {child(n.num, [...path, `${i}:num`])}
                   </span>
@@ -422,21 +422,87 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                 view = null;
                 break;
               }
-              const hasSub = false;
+              const nextNode = i + 1 < slot.length ? slot[i + 1] : undefined;
+              if (prevNode?.type === 'sub') {
+                view = null;
+                break;
+              }
+              if (nextNode?.type === 'sub') {
+                const subNode = nextNode;
+                const supPath = basePath;
+                const subPath = [...path, `${i + 1}:body`];
+                view = (
+                  <span className="inline-flex flex-col justify-between items-start ml-[0.06em] leading-none self-center">
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCursor({ path: supPath, index: n.body.length });
+                      }}
+                      className="self-start text-[0.68em] leading-none inline-flex items-center"
+                    >
+                      {child(n.body, supPath, true)}
+                    </span>
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCursor({ path: subPath, index: subNode.body.length });
+                      }}
+                      className="self-start text-[0.68em] leading-none inline-flex items-center"
+                    >
+                      {child(subNode.body, subPath, true)}
+                    </span>
+                  </span>
+                );
+                break;
+              }
               view = (
                 <span
                   onClick={(e) => {
                     e.stopPropagation();
                     setCursor({ path: basePath, index: n.body.length });
                   }}
-                  className={hasSub ? 'self-start mb-[1.15em] ml-[0.05em] text-[0.68em] leading-none inline-flex items-center' : 'self-start mb-[0.9em] ml-[0.05em] text-[0.68em] leading-none inline-flex items-center'}
+                  className="self-start mb-[0.9em] ml-[0.05em] text-[0.68em] leading-none inline-flex items-center"
                 >
                   {child(n.body, basePath, true)}
                 </span>
               );
               break;
             }
-            case 'sub':
+            case 'sub': {
+              const prevNode = i > 0 ? slot[i - 1] : undefined;
+              if (prevNode?.type === 'sup') {
+                view = null;
+                break;
+              }
+              const nextNode = i + 1 < slot.length ? slot[i + 1] : undefined;
+              if (nextNode?.type === 'sup') {
+                const supNode = nextNode;
+                const subPath = basePath;
+                const supPath = [...path, `${i + 1}:body`];
+                view = (
+                  <span className="inline-flex flex-col justify-between items-start ml-[0.06em] leading-none self-center">
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCursor({ path: supPath, index: supNode.body.length });
+                      }}
+                      className="self-start text-[0.68em] leading-none inline-flex items-center"
+                    >
+                      {child(supNode.body, supPath, true)}
+                    </span>
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCursor({ path: subPath, index: n.body.length });
+                      }}
+                      className="self-start text-[0.68em] leading-none inline-flex items-center"
+                    >
+                      {child(n.body, subPath, true)}
+                    </span>
+                  </span>
+                );
+                break;
+              }
               view = (
                 <span
                   onClick={(e) => {
@@ -449,12 +515,16 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                 </span>
               );
               break;
+            }
             case 'vec':
               view = (
-                <span onClick={target} className="inline-flex flex-col items-center leading-none align-baseline px-0.5">
-                  <span aria-hidden="true" className="w-[78%] min-w-[0.95em] mb-[1px] inline-flex items-center pointer-events-none select-none">
+                <span onClick={target} className="relative inline-flex items-center leading-none px-0.5">
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-1/2 -translate-x-1/2 bottom-full mb-[0.08em] w-[88%] min-w-[0.85em] inline-flex items-center pointer-events-none select-none"
+                  >
                     <span className="h-[1.3px] flex-1 bg-current rounded-full" />
-                    <svg viewBox="0 0 6 6" className="w-[0.35em] h-[0.35em] -ml-[2px] shrink-0 overflow-visible">
+                    <svg viewBox="0 0 6 6" className="w-[0.34em] h-[0.34em] -ml-[2px] shrink-0 overflow-visible">
                       <path d="M 1 0.5 L 5 3 L 1 5.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   </span>

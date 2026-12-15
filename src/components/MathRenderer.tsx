@@ -10,7 +10,7 @@ export const MathRenderer: React.FC<MathRendererProps> = ({ nodes, className = '
   if (!nodes || nodes.length === 0) return <span className="text-gray-400">□</span>;
 
   return (
-    <span className={`inline-flex items-center flex-wrap gap-x-1 font-serif italic text-base sm:text-lg ${className}`}>
+    <span className={`inline-flex items-center flex-wrap gap-x-0 font-serif italic text-base sm:text-lg ${className}`}>
       {renderNodesList(nodes)}
     </span>
   );
@@ -120,12 +120,13 @@ function renderNode(node: MathNode): React.ReactNode {
   switch (node.type) {
     case 'symbol': {
       const baseEl = node.vector ? (
-        <span
-          className="inline-flex flex-col items-center leading-none align-baseline"
-        >
-          <span aria-hidden="true" className="w-[78%] min-w-[0.95em] mb-[1px] inline-flex items-center pointer-events-none select-none">
+        <span className="relative inline-block leading-none">
+          <span
+            aria-hidden="true"
+            className="absolute left-1/2 -translate-x-1/2 bottom-full mb-[0.06em] w-[0.9em] min-w-[0.85em] inline-flex items-center pointer-events-none select-none"
+          >
             <span className="h-[1.3px] flex-1 bg-current rounded-full" />
-            <svg viewBox="0 0 6 6" className="w-[0.35em] h-[0.35em] -ml-[2px] shrink-0 overflow-visible">
+            <svg viewBox="0 0 6 6" className="w-[0.34em] h-[0.34em] -ml-[2px] shrink-0 overflow-visible">
               <path d="M 1 0.5 L 5 3 L 1 5.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </span>
@@ -149,6 +150,8 @@ function renderNode(node: MathNode): React.ReactNode {
           </span>
         ) : null;
 
+      const hasBoth = node.sub !== undefined && node.sup !== undefined;
+
       return (
         <span key={node.id} className="inline-flex items-center align-middle">
           {node.abs ? (
@@ -157,19 +160,41 @@ function renderNode(node: MathNode): React.ReactNode {
               <span className="inline-flex items-center px-1">
                 <span className="inline-flex items-end">
                   <span className="self-end inline-flex items-center">{baseEl}</span>
-                  {renderSub()}
+                  {!hasBoth && renderSub()}
                 </span>
               </span>
               <span aria-hidden="true" className="w-[1.5px] shrink-0 self-stretch bg-current" />
-              {renderSup()}
+              {hasBoth ? (
+                <span className="inline-flex flex-col justify-between items-start ml-[0.06em] leading-none not-italic font-sans font-normal self-center">
+                  <span className="text-[0.65em] leading-none mb-[0.15em] inline-flex items-center">
+                    {node.sup!.map(n => renderNode(n))}
+                  </span>
+                  <span className="text-[0.65em] leading-none mt-[0.1em] inline-flex items-center">
+                    {node.sub!.map(n => renderNode(n))}
+                  </span>
+                </span>
+              ) : (
+                renderSup()
+              )}
             </span>
           ) : (
             <span className="inline-flex items-center">
-              <span className={node.sub !== undefined ? 'self-end inline-flex items-center' : 'self-end inline-flex items-center'}>
+              <span className="self-end inline-flex items-center">
                 {baseEl}
-                {renderSub()}
+                {!hasBoth && renderSub()}
               </span>
-              {renderSup()}
+              {hasBoth ? (
+                <span className="inline-flex flex-col justify-between items-start ml-[0.06em] leading-none not-italic font-sans font-normal self-center">
+                  <span className="text-[0.65em] leading-none mb-[0.15em] inline-flex items-center">
+                    {node.sup!.map(n => renderNode(n))}
+                  </span>
+                  <span className="text-[0.65em] leading-none mt-[0.1em] inline-flex items-center">
+                    {node.sub!.map(n => renderNode(n))}
+                  </span>
+                </span>
+              ) : (
+                renderSup()
+              )}
             </span>
           )}
         </span>
@@ -177,10 +202,13 @@ function renderNode(node: MathNode): React.ReactNode {
     }
 
     case 'operator': {
+      const isMul = node.value === '·';
+      const isComfortable = ['=', '+', '-', '−', '±'].includes(node.value);
+      const paddingClass = isMul ? 'px-[3px]' : isComfortable ? 'px-1.5' : 'px-0.5';
       return (
         <span
           key={node.id}
-          className="not-italic px-0.5 font-sans whitespace-nowrap"
+          className={`not-italic ${paddingClass} font-sans whitespace-nowrap`}
         >
           {node.value}
         </span>

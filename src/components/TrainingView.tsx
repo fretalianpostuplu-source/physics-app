@@ -15,6 +15,8 @@ interface TrainingViewProps {
   formulas: Formula[];
   allFormulas: Formula[];
   onGoToCatalog: () => void;
+  masteryTarget?: number;
+  repeatInterval?: number;
 }
 
 interface DragState {
@@ -31,6 +33,7 @@ type MasteryRecord = Record<string, number>;
 type PlacedRecord = Record<string, TokenTile>;
 type SlotIdSet = Set<string>;
 type CheckStatus = 'idle' | 'wrong' | 'correct';
+type CardPhase = 'idle' | 'leaving' | 'entering';
 type FormulaStatsPatch = Partial<
   Pick<Formula, 'totalAttempts' | 'correctAttempts' | 'masteryCount'>
 >;
@@ -42,10 +45,10 @@ function updateFormulaStats(id: string, patch: FormulaStatsPatch): void {
   void table.update(id, patch);
 }
 
-function buildMasteryRecord(formulas: Formula[]): MasteryRecord {
+function buildMasteryRecord(formulas: Formula[], target: number): MasteryRecord {
   const rec: MasteryRecord = {};
   for (const f of formulas) {
-    rec[f.id] = Math.min(2, f.masteryCount || 0);
+    rec[f.id] = Math.min(target, f.masteryCount || 0);
   }
   return rec;
 }
@@ -66,10 +69,64 @@ function findSlotAt(x: number, y: number): string | null {
   return null;
 }
 
+function visualLength(nodes: AstMathNode[]): number {
+  let len = 0;
+  for (const n of nodes) {
+    switch (n.type) {
+      case 'char':
+        len += n.value.trim().length;
+        break;
+      case 'sub':
+      case 'sup':
+        len += visualLength(n.body) * 0.55;
+        break;
+      case 'vec':
+        len += visualLength(n.body);
+        break;
+      case 'abs':
+      case 'paren':
+        len += visualLength(n.body) + 0.8;
+        break;
+      case 'func':
+        len +=
+          n.name.length +
+          0.4 +
+          visualLength(n.arg) +
+          (n.base ? visualLength(n.base) * 0.5 : 0);
+        break;
+      default:
+        len += 2;
+        break;
+    }
+  }
+  return len;
+}
+
+const VectorArrow = () => (
+  <span
+    aria-hidden="true"
+    className="absolute left-1/2 -translate-x-1/2 bottom-full mb-[0.04em] w-[0.9em] min-w-[0.82em] inline-flex items-center pointer-events-none select-none"
+  >
+    <span className="h-[1.2px] flex-1 bg-current rounded-full" />
+    <svg viewBox="0 0 6 6" className="w-[0.34em] h-[0.34em] -ml-[2px] shrink-0 overflow-visible">
+      <path
+        d="M 1 0.5 L 5 3 L 1 5.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  </span>
+);
+
 export const TrainingView: React.FC<TrainingViewProps> = ({
   formulas,
   allFormulas,
   onGoToCatalog,
+  masteryTarget = 2,
+  repeatInterval = 3,
 }) => {
   const tileBg =
     'bg-[#F2F9FA] border border-[#C5E2E6] text-[#102A2E] dark:bg-[#1B2E32] dark:border-[#2C484E] dark:text-[#E6F4F5]';
@@ -91,29 +148,33 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   allFormulasRef.current = allFormulas;
 
   const [masteryMap, setMasteryMap] = useState<MasteryRecord>(() =>
-    buildMasteryRecord(formulas)
+    buildMasteryRecord(formulas, masteryTarget)
   );
 
   const queueRef = useRef<string[]>(
-    formulas.filter((f) => (f.masteryCount || 0) < 2).map((f) => f.id)
+    formulas.filter((f) => (f.masteryCount || 0) < masteryTarget).map((f) => f.id)
   );
+  const [deckSize, setDeckSize] = useState<number>(() => queueRef.current.length);
 
   const [currentId, setCurrentId] = useState<string | null>(() => {
     return queueRef.current[0] ?? null;
   });
   const [roundKey, setRoundKey] = useState(0);
+  const [cardPhase, setCardPhase] = useState<CardPhase>('idle');
 
-  // Пересобираем очередь только если изменился набор выбранных формул
+  // Пересобираем очередь при изменении набора выбранных формул или целевого числа повторений
   useEffect(() => {
-    setMasteryMap(buildMasteryRecord(formulas));
+    setMasteryMap(buildMasteryRecord(formulas, masteryTarget));
     const pending = formulas
-      .filter((f) => (f.masteryCount || 0) < 2)
+      .filter((f) => (f.masteryCount || 0) < masteryTarget)
       .map((f) => f.id);
     queueRef.current = pending;
+    setDeckSize(pending.length);
     setCurrentId(pending[0] ?? null);
+    setCardPhase('idle');
     setRoundKey((k) => k + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formulaIdsKey]);
+  }, [formulaIdsKey, masteryTarget]);
 
   const currentFormula = useMemo(
     () => (currentId ? formulaById.get(currentId) ?? null : null),
@@ -132,9 +193,20 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   }, [currentFormula]);
 
   const doneCount = useMemo(
-    () => Object.values(masteryMap).filter((v) => v >= 2).length,
-    [masteryMap]
+    () => Object.values(masteryMap).filter((v) => v >= masteryTarget).length,
+    [masteryMap, masteryTarget]
   );
+
+  // Плавный прогресс-бар по сумме всех заработанных кружков
+  const progressPercent = useMemo(() => {
+    if (formulas.length === 0) return 0;
+    const totalSteps = formulas.length * masteryTarget;
+    let completedSteps = 0;
+    for (const f of formulas) {
+      completedSteps += Math.min(masteryTarget, masteryMap[f.id] ?? 0);
+    }
+    return Math.min(100, (completedSteps / totalSteps) * 100);
+  }, [formulas, masteryMap, masteryTarget]);
 
   const allLearned = formulas.length > 0 && doneCount >= formulas.length;
 
@@ -149,16 +221,15 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const [hoveredSlotId, setHoveredSlotId] = useState<string | null>(null);
   const lastTapRef = useRef<{ slotId: string; time: number } | null>(null);
   const nextTimerRef = useRef<number | null>(null);
+  const leaveTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
-      if (nextTimerRef.current !== null) {
-        window.clearTimeout(nextTimerRef.current);
-      }
+      if (nextTimerRef.current !== null) window.clearTimeout(nextTimerRef.current);
+      if (leaveTimerRef.current !== null) window.clearTimeout(leaveTimerRef.current);
     };
   }, []);
 
-  // Генерируем пазл только при смене текущей формулы или переходе к новому раунду
   useEffect(() => {
     if (!currentId) {
       setPuzzle(null);
@@ -177,7 +248,6 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     setHoveredSlotId(null);
   }, [currentId, roundKey]);
 
-  // Глобальный Drag-and-Drop (Pointer Events для мыши и сенсора)
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const d = dragRef.current;
@@ -203,7 +273,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       setDragging(null);
       setHoveredSlotId(null);
 
-      // Двойной тап по занятому слоту (телефон и ПК)
+      // Двойной тап по занятому слоту
       if (d.fromSlotId && movedDist < 10 && targetSlotId === d.fromSlotId) {
         const now = Date.now();
         if (
@@ -258,22 +328,47 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     };
   }, []);
 
-  const advanceQueue = useCallback((finishedId: string, mastered: boolean) => {
-    const rest = queueRef.current.filter((id) => id !== finishedId);
-    const nextQueue = mastered ? rest : [...rest, finishedId];
-    queueRef.current = nextQueue;
-    setCurrentId(nextQueue[0] ?? null);
-    setRoundKey((k) => k + 1);
-  }, []);
+  const advanceQueueWithAnimation = useCallback(
+    (finishedId: string, mastered: boolean) => {
+      if (leaveTimerRef.current !== null) {
+        window.clearTimeout(leaveTimerRef.current);
+      }
+      setCardPhase('leaving');
+
+      leaveTimerRef.current = window.setTimeout(() => {
+        const rest = queueRef.current.filter((id) => id !== finishedId);
+        let nextQueue: string[];
+        if (mastered) {
+          nextQueue = rest;
+        } else {
+          // Вставляем недоученную формулу ровно через repeatInterval новых формул
+          const insertPos = Math.min(rest.length, Math.max(1, repeatInterval));
+          nextQueue = [...rest.slice(0, insertPos), finishedId, ...rest.slice(insertPos)];
+        }
+        queueRef.current = nextQueue;
+        setDeckSize(nextQueue.length);
+        setCurrentId(nextQueue[0] ?? null);
+        setCardPhase('entering');
+        setRoundKey((k) => k + 1);
+
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            setCardPhase('idle');
+          });
+        });
+      }, 300);
+    },
+    [repeatInterval]
+  );
 
   const goNext = useCallback(() => {
-    if (!currentId) return;
+    if (!currentId || cardPhase !== 'idle') return;
     const m = masteryMap[currentId] ?? 0;
-    advanceQueue(currentId, m >= 2);
-  }, [currentId, masteryMap, advanceQueue]);
+    advanceQueueWithAnimation(currentId, m >= masteryTarget);
+  }, [currentId, cardPhase, masteryMap, masteryTarget, advanceQueueWithAnimation]);
 
   const handleAnswer = useCallback(() => {
-    if (!puzzle || !currentId || !currentFormula) return;
+    if (!puzzle || !currentId || !currentFormula || cardPhase !== 'idle') return;
     const wrong = getWrongSlotIds(puzzle.skeleton, placed, currentFormula);
     setWrongSlotIds(wrong);
     const isCorrect = wrong.size === 0;
@@ -281,7 +376,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     if (isCorrect) {
       setStatus('correct');
       const cur = masteryMap[currentId] ?? 0;
-      const nextMastery = Math.min(2, cur + 1);
+      const nextMastery = Math.min(masteryTarget, cur + 1);
       setMasteryMap((prev) => ({ ...prev, [currentId]: nextMastery }));
       updateFormulaStats(currentId, {
         totalAttempts: (currentFormula.totalAttempts || 0) + 1,
@@ -291,11 +386,11 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
 
       const finishedId = currentId;
       nextTimerRef.current = window.setTimeout(() => {
-        advanceQueue(finishedId, nextMastery >= 2);
-      }, 700);
+        advanceQueueWithAnimation(finishedId, nextMastery >= masteryTarget);
+      }, 450);
     } else {
       setStatus('wrong');
-      setFlipped(true);
+      setFlipped(false);
       const cur = masteryMap[currentId] ?? 0;
       const nextMastery = Math.max(0, cur - 1);
       setMasteryMap((prev) => ({ ...prev, [currentId]: nextMastery }));
@@ -304,10 +399,19 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         masteryCount: nextMastery,
       });
     }
-  }, [puzzle, placed, currentId, currentFormula, masteryMap, advanceQueue]);
+  }, [
+    puzzle,
+    placed,
+    currentId,
+    currentFormula,
+    cardPhase,
+    masteryMap,
+    masteryTarget,
+    advanceQueueWithAnimation,
+  ]);
 
   const handleSkip = useCallback(() => {
-    if (!currentId || !currentFormula) return;
+    if (!currentId || !currentFormula || cardPhase !== 'idle') return;
     setStatus('wrong');
     setFlipped(true);
     const cur = masteryMap[currentId] ?? 0;
@@ -317,11 +421,11 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       totalAttempts: (currentFormula.totalAttempts || 0) + 1,
       masteryCount: nextMastery,
     });
-  }, [currentId, masteryMap, currentFormula]);
+  }, [currentId, currentFormula, cardPhase, masteryMap]);
 
   const startDrag = useCallback(
     (e: React.PointerEvent, tile: TokenTile, fromSlotId: string | null) => {
-      if (status !== 'idle') return;
+      if (status !== 'idle' || cardPhase !== 'idle') return;
       e.preventDefault();
       e.stopPropagation();
       const offsetY = e.pointerType === 'touch' ? 36 : 0;
@@ -338,7 +442,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       setDragging(initial);
       setHoveredSlotId(findSlotAt(e.clientX, e.clientY - offsetY));
     },
-    [status]
+    [status, cardPhase]
   );
 
   const allSlotsFilled = useMemo(() => {
@@ -349,25 +453,56 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const tileList = useMemo(() => puzzle?.tiles ?? [], [puzzle?.tiles]);
 
   const renderTileNodes = (nodes: AstMathNode[]): React.ReactNode => {
-    return nodes.map((n, i) => {
+    const elements: React.ReactNode[] = [];
+    let i = 0;
+    while (i < nodes.length) {
+      const n = nodes[i];
+      const next = nodes[i + 1];
+
+      if (
+        n &&
+        next &&
+        ((n.type === 'sub' && next.type === 'sup') ||
+          (n.type === 'sup' && next.type === 'sub'))
+      ) {
+        const subNode = n.type === 'sub' ? n : next;
+        const supNode = n.type === 'sup' ? n : next;
+        elements.push(
+          <span
+            key={i}
+            className="inline-flex flex-col justify-between items-start ml-[0.05em] leading-none align-middle"
+          >
+            <span className="text-[0.62em] leading-none mb-[0.12em]">
+              {renderTileNodes(supNode.body)}
+            </span>
+            <span className="text-[0.62em] leading-none">
+              {renderTileNodes(subNode.body)}
+            </span>
+          </span>
+        );
+        i += 2;
+        continue;
+      }
+
       if (n.type === 'char') {
         if (n.value === 'ν') {
-          return (
+          elements.push(
             <span
               key={i}
               className="italic font-serif"
               style={{
-                fontFamily: "'Cambria Math', 'STIX Two Math', 'Times New Roman', Georgia, serif",
+                fontFamily:
+                  "'Cambria Math', 'STIX Two Math', 'Times New Roman', Georgia, serif",
               }}
             >
               ν
             </span>
           );
+        } else {
+          elements.push(<span key={i}>{n.value}</span>);
         }
-        return <span key={i}>{n.value}</span>;
-      }
-      if (n.type === 'sub') {
-        return (
+      } else if (n.type === 'sub') {
+        elements.push(
           <sub
             key={i}
             className="text-[0.68em] leading-none align-baseline relative top-[0.28em]"
@@ -375,9 +510,8 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             {renderTileNodes(n.body)}
           </sub>
         );
-      }
-      if (n.type === 'sup') {
-        return (
+      } else if (n.type === 'sup') {
+        elements.push(
           <sup
             key={i}
             className="text-[0.68em] leading-none align-baseline relative -top-[0.42em]"
@@ -385,58 +519,250 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             {renderTileNodes(n.body)}
           </sup>
         );
+      } else if (n.type === 'vec') {
+        elements.push(
+          <span key={i} className="relative inline-block leading-none">
+            <VectorArrow />
+            <span>{renderTileNodes(n.body)}</span>
+          </span>
+        );
+      } else if (n.type === 'abs') {
+        elements.push(
+          <span key={i} className="inline-flex items-baseline">
+            <span>|</span>
+            {renderTileNodes(n.body)}
+            <span>|</span>
+          </span>
+        );
+      } else if (n.type === 'paren') {
+        const open = n.bracket === 'square' ? '[' : '(';
+        const close = n.bracket === 'square' ? ']' : ')';
+        elements.push(
+          <span key={i} className="inline-flex items-baseline">
+            <span>{open}</span>
+            {renderTileNodes(n.body)}
+            <span>{close}</span>
+          </span>
+        );
+      } else if (n.type === 'func') {
+        elements.push(
+          <span key={i} className="inline-flex items-baseline">
+            <span>{n.name}</span>
+            {n.base && n.base.length > 0 && (
+              <sub className="text-[0.68em] leading-none align-baseline relative top-[0.28em]">
+                {renderTileNodes(n.base)}
+              </sub>
+            )}
+            <span className="ml-[0.15em]">{renderTileNodes(n.arg)}</span>
+          </span>
+        );
       }
-      return <span key={i}>?</span>;
-    });
+      i++;
+    }
+    return elements;
   };
 
-  const slotTileFont = (tile: TokenTile): string => {
-    const keyLen = tile.key.replace(/\s/g, '').length;
-    const hasFunc = tile.nodes.some((n) => n.type === 'func');
-    if (hasFunc || keyLen >= 4) return 'text-[10px] leading-none tracking-tight font-serif';
-    if (keyLen === 3) return 'text-[13px] leading-none font-serif';
-    return 'text-[16px] leading-none font-serif';
+  const getTileFontClass = (tile: TokenTile, inSlot: boolean): string => {
+    const vLen = visualLength(tile.nodes);
+    if (inSlot) {
+      if (vLen >= 4) return 'text-[10px] leading-none tracking-tight font-serif';
+      if (vLen >= 2.6) return 'text-[13px] leading-none font-serif';
+      return 'text-[16px] leading-none font-serif';
+    }
+    if (vLen >= 4) return 'text-[11px] leading-none tracking-tight font-serif';
+    if (vLen >= 2.6) return 'text-[14px] leading-none font-serif';
+    return 'text-[18px] leading-none font-serif';
   };
 
-  const renderSkeleton = (node: SkeletonNode, index: number) => {
+  const renderSkeletonList = (nodes: SkeletonNode[]): React.ReactNode => {
+    return nodes.map((node, index) => renderSkeletonNode(node, index));
+  };
+
+  const renderSkeletonNode = (node: SkeletonNode, index: number): React.ReactNode => {
     switch (node.type) {
       case 'char':
         return (
-          <span key={index} className="mx-0.5 text-xl font-serif">
+          <span
+            key={index}
+            className="mx-0.5 text-[22px] leading-none font-serif text-[#102A2E] dark:text-[#E6F4F5]"
+          >
             {node.value}
+          </span>
+        );
+      case 'sub':
+        return (
+          <sub
+            key={index}
+            className="text-[0.68em] leading-none align-baseline relative top-[0.28em]"
+          >
+            {renderSkeletonList(node.body)}
+          </sub>
+        );
+      case 'sup':
+        return (
+          <sup
+            key={index}
+            className="text-[0.68em] leading-none align-baseline relative -top-[0.42em]"
+          >
+            {renderSkeletonList(node.body)}
+          </sup>
+        );
+      case 'vec':
+        return (
+          <span key={index} className="relative inline-block leading-none">
+            <VectorArrow />
+            <span>{renderSkeletonList(node.body)}</span>
           </span>
         );
       case 'frac':
         return (
-          <span key={index} className="relative inline-flex items-center mx-1">
-            <span className="border-b border-current px-0.5" />
+          <span
+            key={index}
+            className="inline-flex flex-col items-center justify-center align-middle mx-1"
+          >
+            <span className="inline-flex items-center justify-center gap-1 pb-1">
+              {renderSkeletonList(node.num)}
+            </span>
+            <span className="w-full h-[1.5px] min-w-[44px] bg-[#102A2E] dark:bg-[#E6F4F5]" />
+            <span className="inline-flex items-center justify-center gap-1 pt-1">
+              {renderSkeletonList(node.den)}
+            </span>
           </span>
         );
       case 'sqrt':
         return (
-          <span key={index} className="relative inline-flex items-center mx-1">
-            <span className="border-t border-l border-current pl-1" />
+          <span key={index} className="inline-flex items-stretch align-middle mx-1">
+            {node.index && node.index.length > 0 && (
+              <span className="text-xs self-start mr-0.5 -mt-1 font-serif">
+                {renderSkeletonList(node.index)}
+              </span>
+            )}
+            <svg
+              className="w-4 shrink-0 text-[#102A2E] dark:text-[#E6F4F5]"
+              viewBox="0 0 14 40"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M 1 24 L 4.5 22 L 7.5 38 L 13 1"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span className="inline-flex items-center gap-1 border-t-[1.5px] border-[#102A2E] dark:border-[#E6F4F5] pt-1 pl-0.5 pr-1">
+              {renderSkeletonList(node.body)}
+            </span>
           </span>
         );
-      case 'sup':
-        return <span key={index} className="mx-0.5 text-xs">ˣ</span>;
-      case 'paren':
-        return <span key={index} className="mx-0.5">(</span>;
+      case 'paren': {
+        const open = node.bracket === 'square' ? '[' : '(';
+        const close = node.bracket === 'square' ? ']' : ')';
+        return (
+          <span key={index} className="inline-flex items-center gap-1 mx-0.5">
+            <span className="text-[24px] leading-none font-serif text-[#102A2E] dark:text-[#E6F4F5]">
+              {open}
+            </span>
+            {renderSkeletonList(node.body)}
+            <span className="text-[24px] leading-none font-serif text-[#102A2E] dark:text-[#E6F4F5]">
+              {close}
+            </span>
+          </span>
+        );
+      }
+      case 'abs':
+        return (
+          <span key={index} className="inline-flex items-center gap-1 mx-0.5">
+            <span className="text-[24px] leading-none font-serif text-[#102A2E] dark:text-[#E6F4F5]">
+              |
+            </span>
+            {renderSkeletonList(node.body)}
+            <span className="text-[24px] leading-none font-serif text-[#102A2E] dark:text-[#E6F4F5]">
+              |
+            </span>
+          </span>
+        );
       case 'func':
-        return <span key={index} className="mx-0.5 italic">f</span>;
-      case 'deriv':
-        return <span key={index} className="mx-0.5">d/dx</span>;
+        return (
+          <span key={index} className="inline-flex items-center gap-0.5 mx-0.5 font-serif">
+            <span className="text-[20px] leading-none text-[#102A2E] dark:text-[#E6F4F5]">
+              {node.name}
+            </span>
+            {node.base && node.base.length > 0 && (
+              <sub className="text-xs relative top-1">{renderSkeletonList(node.base)}</sub>
+            )}
+            <span className="text-[20px] leading-none">(</span>
+            <span className="inline-flex items-center gap-1">{renderSkeletonList(node.arg)}</span>
+            <span className="text-[20px] leading-none">)</span>
+          </span>
+        );
+      case 'diff':
+        return (
+          <span key={index} className="inline-flex items-center gap-1 mx-1 font-serif">
+            <span className="inline-flex flex-col items-center leading-none text-sm">
+              <span className="pb-0.5">d</span>
+              <span className="w-full h-[1.5px] bg-current" />
+              <span className="pt-0.5 inline-flex items-center">
+                d{node.variable ? renderSkeletonList(node.variable) : 'x'}
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              {renderSkeletonList(node.target)}
+            </span>
+          </span>
+        );
       case 'integral':
-        return <span key={index} className="mx-0.5">∫</span>;
+        return (
+          <span key={index} className="inline-flex items-center gap-1 mx-1 font-serif">
+            <span className="text-3xl leading-none">∫</span>
+            <span className="inline-flex items-center gap-1">
+              {renderSkeletonList(node.target)}
+            </span>
+            <span className="text-base inline-flex items-center">
+              d{node.variable ? renderSkeletonList(node.variable) : 'x'}
+            </span>
+          </span>
+        );
       case 'sum':
-        return <span key={index} className="mx-0.5">Σ</span>;
+        return (
+          <span key={index} className="inline-flex items-center gap-1.5 mx-1 font-serif">
+            <span className="inline-flex flex-col items-center leading-none">
+              <span className="text-[10px]">{renderSkeletonList(node.top)}</span>
+              <span className="text-2xl leading-none">Σ</span>
+              <span className="text-[10px] inline-flex items-center">
+                {renderSkeletonList(node.fromVar)}
+                {node.symbol ?? '='}
+                {renderSkeletonList(node.fromVal)}
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              {renderSkeletonList(node.target)}
+            </span>
+          </span>
+        );
+      case 'limit':
+        return (
+          <span key={index} className="inline-flex items-center gap-1.5 mx-1 font-serif">
+            <span className="inline-flex flex-col items-center leading-none">
+              <span className="text-base leading-none">lim</span>
+              <span className="text-[10px] inline-flex items-center">
+                {renderSkeletonList(node.variable)}→{renderSkeletonList(node.to)}
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              {renderSkeletonList(node.target)}
+            </span>
+          </span>
+        );
       case 'slot': {
         const placedTile = placed[node.slotId];
         const isBeingDraggedFromHere =
           dragging !== null && dragging.fromSlotId === node.slotId;
         const visibleTile = isBeingDraggedFromHere ? undefined : placedTile;
         const isHovered = dragging !== null && hoveredSlotId === node.slotId;
-        const isWrong = wrongSlotIds.has(node.slotId) && status !== 'idle';
+        const isWrong = wrongSlotIds.has(node.slotId) && status === 'wrong';
         const isCorrect = status === 'correct';
 
         let cls =
@@ -465,7 +791,10 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           >
             {visibleTile ? (
               <span
-                className={`text-[#102A2E] dark:text-[#E6F4F5] font-serif whitespace-nowrap ${slotTileFont(visibleTile)}`}
+                className={`text-[#102A2E] dark:text-[#E6F4F5] whitespace-nowrap ${getTileFontClass(
+                  visibleTile,
+                  true
+                )}`}
               >
                 {renderTileNodes(visibleTile.nodes)}
               </span>
@@ -496,7 +825,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
 
   if (allLearned || !currentFormula || !puzzle) {
     return (
-      <div className="w-full px-4 pt-6 flex flex-col items-center gap-4 text-center">
+      <div className="w-full px-4 pt-10 flex flex-col items-center gap-4 text-center">
         <p className="text-lg font-bold text-[#102A2E] dark:text-[#E6F4F5]">
           Все выбранные формулы изучены!
         </p>
@@ -507,8 +836,10 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
               const resetRec: MasteryRecord = {};
               for (const id of allIds) resetRec[id] = 0;
               queueRef.current = allIds;
+              setDeckSize(allIds.length);
               setMasteryMap(resetRec);
               setCurrentId(allIds[0] ?? null);
+              setCardPhase('idle');
               setRoundKey((k) => k + 1);
               formulas.forEach((f) => {
                 updateFormulaStats(f.id, { masteryCount: 0 });
@@ -529,16 +860,41 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     );
   }
 
+  const showDeckUnderlay =
+    deckSize > 1 || (masteryMap[currentFormula.id] ?? 0) < masteryTarget;
+
+  const deckMotionStyle: React.CSSProperties =
+    cardPhase === 'leaving'
+      ? {
+          transform: 'translateX(-115%) rotate(-7deg) scale(0.96)',
+          opacity: 0,
+          transition: 'transform 300ms cubic-bezier(0.4, 0, 0.2, 1), opacity 260ms ease',
+        }
+      : cardPhase === 'entering'
+        ? {
+            transform: 'translateY(10px) scale(0.95)',
+            opacity: 0.72,
+            transition: 'none',
+          }
+        : {
+            transform: 'translateX(0) translateY(0) rotate(0deg) scale(1)',
+            opacity: 1,
+            transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out',
+          };
+
   return (
-    <div className="w-full px-4 pt-2 pb-2 flex flex-col overflow-hidden overscroll-none select-none touch-none">
-      <div className="mb-3">
+    <div className="w-full h-full px-4 pt-3 pb-3 flex flex-col justify-between overflow-hidden overscroll-none select-none touch-none">
+      <div>
         <div className="text-left text-sm font-medium mb-1.5 text-[#4F6F75] dark:text-[#8FB3B8]">
           Готово: {doneCount} / {formulas.length}
         </div>
         <div className="w-full bg-[#E2EEF0] dark:bg-[#162629] rounded-full h-2 overflow-hidden">
           <div
-            className="h-full bg-gradient-to-r from-[#0E7490] to-[#14B8A6] transition-all duration-300"
-            style={{ width: `${(doneCount / formulas.length) * 100}%` }}
+            className="h-full bg-gradient-to-r from-[#0E7490] to-[#14B8A6]"
+            style={{
+              width: `${progressPercent}%`,
+              transition: 'width 650ms cubic-bezier(0.22, 1, 0.36, 1)',
+            }}
           />
         </div>
       </div>
@@ -555,156 +911,191 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           <div
             className={`w-[44px] h-[44px] rounded-lg flex items-center justify-center shadow-md opacity-90 ${tileBg}`}
           >
-            <span className={slotTileFont(dragging.tile)}>
+            <span className={getTileFontClass(dragging.tile, true)}>
               {renderTileNodes(dragging.tile.nodes)}
             </span>
           </div>
         </div>
       )}
 
-      <div className="flex justify-center">
-        <div
-          className="relative w-full max-w-[340px] grid"
-          style={{ perspective: '1200px' }}
-          onClick={() => {
-            if (status === 'wrong' || status === 'correct') setFlipped((f) => !f);
-          }}
-        >
-          <div
-            className="grid relative transition-transform duration-500"
-            style={{
-              transformStyle: 'preserve-3d',
-              transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
-            }}
-          >
-            {/* Лицевая сторона */}
+      <div className="flex-1 flex items-center justify-center my-2">
+        <div className="relative w-full max-w-[340px]">
+          {/* Подложка следующей карты в колоде */}
+          {showDeckUnderlay && (
             <div
-              className={`[grid-area:1/1] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 flex flex-col gap-4 ${
-                flipped ? 'pointer-events-none' : ''
-              }`}
-              style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
-            >
-              <h3 className="text-center font-bold text-lg text-[#102A2E] dark:text-[#E6F4F5]">
-                {currentFormula.title}
-              </h3>
-
-              <div className="grid grid-cols-6 gap-2">
-                {tileList.map((t) => {
-                  const isPlaced = Object.values(placed).some((pt) => pt.id === t.id);
-                  const isBeingDragged = dragging?.tile.id === t.id;
-                  if (isPlaced || isBeingDragged) {
-                    return (
-                      <div
-                        key={t.id}
-                        className="w-full aspect-square rounded-lg p-1 bg-transparent"
-                      />
-                    );
-                  }
-                  const keyLen = t.key.replace(/\s/g, '').length;
-                  const hasFunc = t.nodes.some((n) => n.type === 'func');
-                  let tileFont = 'text-[18px] leading-none';
-                  if (keyLen === 3) tileFont = 'text-[14px] leading-none';
-                  if (keyLen >= 4 || hasFunc) tileFont = 'text-[11px] leading-none tracking-tight';
-
-                  return (
-                    <div
-                      key={t.id}
-                      className={`w-full aspect-square rounded-lg p-1 flex items-center justify-center overflow-hidden whitespace-nowrap font-serif select-none touch-none cursor-grab active:cursor-grabbing ${tileBg}`}
-                      onPointerDown={(e) => startDrag(e, t, null)}
-                    >
-                      <span className={`${tileFont} font-serif`}>
-                        {renderTileNodes(t.nodes)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="flex-1 flex flex-wrap items-center justify-center gap-1.5 py-4 text-center">
-                <div className="inline-flex items-center gap-1.5 font-serif text-[#102A2E] dark:text-[#E6F4F5]">
-                  <MathRenderer
-                    nodes={currentFormula.lhs}
-                    className="text-[24px] leading-none font-serif"
-                  />
-                  <span className="text-[24px] leading-none font-serif">=</span>
-                </div>
-                {puzzle.skeleton.map(renderSkeleton)}
-              </div>
-
-              <div className="ml-auto flex gap-1.5">
-                {[0, 1].map((i) => {
-                  const filled = i < (masteryMap[currentFormula.id] ?? 0);
-                  return (
-                    <div
-                      key={i}
-                      className={`w-3.5 h-3.5 rounded-full border-2 border-[#0E7490] dark:border-[#14B8A6] ${
-                        filled ? 'bg-[#0E7490] dark:bg-[#14B8A6]' : 'bg-transparent'
-                      }`}
-                    />
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Обратная сторона */}
-            <div
-              className={`[grid-area:1/1] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 flex flex-col cursor-pointer ${
-                !flipped ? 'pointer-events-none' : ''
-              }`}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-3xl bg-white/75 dark:bg-[#162629]/75 border border-[#D8ECEE] dark:border-[#243D42]"
               style={{
-                backfaceVisibility: 'hidden',
-                WebkitBackfaceVisibility: 'hidden',
-                transform: 'rotateY(180deg)',
+                transform:
+                  cardPhase === 'leaving'
+                    ? 'translateY(0px) scale(1)'
+                    : 'translateY(10px) scale(0.95)',
+                opacity: cardPhase === 'leaving' ? 0.95 : 0.65,
+                transition: 'transform 300ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease',
+              }}
+            />
+          )}
+
+          {/* Обёртка анимации колоды */}
+          <div style={deckMotionStyle}>
+            <div
+              className={`relative w-full grid ${status === 'wrong' ? 'cursor-pointer' : ''}`}
+              style={{ perspective: '1200px' }}
+              onClick={() => {
+                if (status === 'wrong' && cardPhase === 'idle') setFlipped((f) => !f);
               }}
             >
-              <h3 className="text-center font-bold text-lg mb-3 text-[#102A2E] dark:text-[#E6F4F5]">
-                Правильный ответ
-              </h3>
-              <div className="flex items-center justify-center py-3">
-                <MathRenderer
-                  nodes={fullAnswerNodes}
-                  className="text-xl text-[#102A2E] dark:text-[#E6F4F5]"
-                />
-              </div>
-              <div className="mt-2 max-h-44 overflow-y-auto touch-pan-y pr-1 space-y-1">
-                {currentFormula.variables.map((variable) => (
-                  <div
-                    key={variable.tileKey}
-                    className="flex items-start justify-between gap-2 text-xs bg-[#EDF6F7]/50 dark:bg-[#1B2B2E]/70 px-2.5 py-1.5 rounded-lg"
-                  >
-                    <div className="flex min-w-0 items-baseline space-x-2 leading-snug">
-                      <MathRenderer
-                        nodes={[variable.node]}
-                        className="text-sm leading-snug text-slate-900 dark:text-slate-100"
-                      />
-                      <span className="min-w-0 text-slate-900 dark:text-slate-100 leading-snug">
-                        — {variable.description}
-                      </span>
-                    </div>
-                    {variable.unit && (
-                      <UnitRenderer
-                        unit={variable.unit}
-                        className="self-center shrink-0 bg-white dark:bg-[#1B2B2E] px-1.5 py-0.5 rounded text-slate-900 dark:text-slate-100 border border-[#D8ECEE] dark:border-[#243D42]"
-                      />
-                    )}
+              <div
+                className="grid relative"
+                style={{
+                  transformStyle: 'preserve-3d',
+                  transition:
+                    cardPhase === 'entering'
+                      ? 'none'
+                      : 'transform 520ms cubic-bezier(0.4, 0, 0.2, 1)',
+                  transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
+                  willChange: 'transform',
+                }}
+              >
+                {/* Лицевая сторона */}
+                <div
+                  className={`[grid-area:1/1] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 flex flex-col gap-4 ${
+                    flipped ? 'pointer-events-none' : ''
+                  }`}
+                  style={{
+                    backfaceVisibility: 'hidden',
+                    WebkitBackfaceVisibility: 'hidden',
+                    transform: 'rotateY(0deg)',
+                  }}
+                >
+                  <h3 className="text-center font-bold text-lg text-[#102A2E] dark:text-[#E6F4F5]">
+                    {currentFormula.title}
+                  </h3>
+
+                  <div className="grid grid-cols-6 gap-2">
+                    {tileList.map((t) => {
+                      const isPlaced = Object.values(placed).some((pt) => pt.id === t.id);
+                      const isBeingDragged = dragging?.tile.id === t.id;
+                      if (isPlaced || isBeingDragged) {
+                        return (
+                          <div
+                            key={t.id}
+                            className="w-full aspect-square rounded-lg p-1 bg-transparent"
+                          />
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={t.id}
+                          className={`w-full aspect-square rounded-lg p-1 flex items-center justify-center overflow-hidden whitespace-nowrap font-serif select-none touch-none cursor-grab active:cursor-grabbing ${tileBg}`}
+                          onPointerDown={(e) => startDrag(e, t, null)}
+                        >
+                          <span className={getTileFontClass(t, false)}>
+                            {renderTileNodes(t.nodes)}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
-                ))}
-              </div>
-              <div className="mt-auto pt-3 text-center">
-                <p className="text-xs text-[#4F6F75] dark:text-[#8FB3B8]">
-                  Нажмите на карточку, чтобы сравнить со своим ответом
-                </p>
+
+                  <div className="flex-1 flex flex-wrap items-center justify-center gap-1.5 py-4 text-center">
+                    <div className="inline-flex items-center gap-1.5 font-serif text-[#102A2E] dark:text-[#E6F4F5]">
+                      <MathRenderer
+                        nodes={currentFormula.lhs}
+                        className="text-[24px] leading-none font-serif"
+                      />
+                      <span className="text-[24px] leading-none font-serif">=</span>
+                    </div>
+                    {renderSkeletonList(puzzle.skeleton)}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 min-h-[20px]">
+                    {status === 'wrong' ? (
+                      <p className="text-xs font-medium text-[#0E7490] dark:text-[#14B8A6]">
+                        Нажмите, чтобы посмотреть правильный ответ
+                      </p>
+                    ) : (
+                      <span />
+                    )}
+                    <div className="flex gap-1.5 shrink-0">
+                      {Array.from({ length: masteryTarget }, (_, i) => {
+                        const filled = i < (masteryMap[currentFormula.id] ?? 0);
+                        return (
+                          <div
+                            key={i}
+                            className={`w-3.5 h-3.5 rounded-full border-2 border-[#0E7490] dark:border-[#14B8A6] transition-colors duration-300 ${
+                              filled ? 'bg-[#0E7490] dark:bg-[#14B8A6]' : 'bg-transparent'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Обратная сторона */}
+                <div
+                  className={`[grid-area:1/1] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 flex flex-col cursor-pointer ${
+                    !flipped ? 'pointer-events-none' : ''
+                  }`}
+                  style={{
+                    backfaceVisibility: 'hidden',
+                    WebkitBackfaceVisibility: 'hidden',
+                    transform: 'rotateY(180deg)',
+                  }}
+                >
+                  <h3 className="text-center font-bold text-lg mb-3 text-[#102A2E] dark:text-[#E6F4F5]">
+                    Правильный ответ
+                  </h3>
+                  <div className="flex items-center justify-center py-3">
+                    <MathRenderer
+                      nodes={fullAnswerNodes}
+                      className="text-xl text-[#102A2E] dark:text-[#E6F4F5]"
+                    />
+                  </div>
+                  <div className="mt-2 max-h-44 overflow-y-auto touch-pan-y pr-1 space-y-1">
+                    {currentFormula.variables.map((variable) => (
+                      <div
+                        key={variable.tileKey}
+                        className="flex items-start justify-between gap-2 text-xs bg-[#EDF6F7]/50 dark:bg-[#1B2B2E]/70 px-2.5 py-1.5 rounded-lg"
+                      >
+                        <div className="flex min-w-0 items-baseline space-x-2 leading-snug">
+                          <MathRenderer
+                            nodes={[variable.node]}
+                            className="text-sm leading-snug text-slate-900 dark:text-slate-100"
+                          />
+                          <span className="min-w-0 text-slate-900 dark:text-slate-100 leading-snug">
+                            — {variable.description}
+                          </span>
+                        </div>
+                        {variable.unit && (
+                          <UnitRenderer
+                            unit={variable.unit}
+                            className="self-center shrink-0 bg-white dark:bg-[#1B2B2E] px-1.5 py-0.5 rounded text-slate-900 dark:text-slate-100 border border-[#D8ECEE] dark:border-[#243D42]"
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-auto pt-3 text-center">
+                    <p className="text-xs text-[#4F6F75] dark:text-[#8FB3B8]">
+                      Нажмите на карточку, чтобы вернуться к своему ответу
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      <div className="mt-4 flex justify-center">
+      <div className="pt-2 pb-1 flex justify-center">
         {status === 'wrong' ? (
           <button
             onClick={goNext}
-            className="w-full max-w-[340px] py-2.5 rounded-xl bg-[#0E7490] text-white text-sm font-medium transition-colors hover:bg-[#0891B2]"
+            disabled={cardPhase !== 'idle'}
+            className="w-full max-w-[340px] py-2.5 rounded-xl bg-[#0E7490] text-white text-sm font-medium transition-colors hover:bg-[#0891B2] disabled:opacity-60"
           >
             Дальше
           </button>
@@ -712,13 +1103,14 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           <div className="grid grid-cols-2 gap-3 w-full max-w-[340px]">
             <button
               onClick={handleSkip}
-              className="py-2.5 rounded-xl border border-[#D8ECEE] dark:border-[#243D42] text-[#4F6F75] dark:text-[#8FB3B8] text-sm font-medium transition-colors"
+              disabled={cardPhase !== 'idle'}
+              className="py-2.5 rounded-xl border border-[#D8ECEE] dark:border-[#243D42] text-[#4F6F75] dark:text-[#8FB3B8] text-sm font-medium transition-colors disabled:opacity-60"
             >
               Пропустить
             </button>
             <button
               onClick={handleAnswer}
-              disabled={!allSlotsFilled || status === 'correct'}
+              disabled={!allSlotsFilled || status === 'correct' || cardPhase !== 'idle'}
               className="py-2.5 rounded-xl bg-[#0E7490] text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Ответить

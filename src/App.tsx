@@ -1,11 +1,23 @@
 import { useState, useEffect, useCallback } from 'react';
-import { BookOpen, Play, BarChart2, Settings as SettingsIcon, FolderPlus, Plus, Check } from 'lucide-react';
+import { BookOpen, Play, BarChart2, Settings as SettingsIcon, FolderPlus, Plus, Minus, Check } from 'lucide-react';
 import { db, initializeDatabase } from './db/database';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { CatalogView } from './components/CatalogView';
 import { TrainingView } from './components/TrainingView';
 import { FormulaEditor } from './components/FormulaEditor';
 import { Formula } from './types/models';
+
+function readClampedInt(key: string, fallback: number, min: number, max: number): number {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isNaN(parsed)) return fallback;
+    return Math.min(max, Math.max(min, parsed));
+  } catch {
+    return fallback;
+  }
+}
 
 export function App() {
   const [activeTab, setActiveTab] = useState<'formulas' | 'train' | 'stats' | 'settings'>('formulas');
@@ -18,6 +30,13 @@ export function App() {
       return 'light';
     }
   });
+  const [masteryTarget, setMasteryTarget] = useState<number>(() =>
+    readClampedInt('physics-app-mastery-target', 2, 1, 5)
+  );
+  const [repeatInterval, setRepeatInterval] = useState<number>(() =>
+    readClampedInt('physics-app-repeat-interval', 3, 1, 10)
+  );
+
   const [isCatalogEditMode, setIsCatalogEditMode] = useState(false);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [newFolderSignal, setNewFolderSignal] = useState(0);
@@ -112,6 +131,26 @@ export function App() {
     await db.settings.update('main', { theme: nextTheme });
   };
 
+  const updateMasteryTarget = (delta: number) => {
+    setMasteryTarget(prev => {
+      const next = Math.min(5, Math.max(1, prev + delta));
+      try {
+        localStorage.setItem('physics-app-mastery-target', String(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const updateRepeatInterval = (delta: number) => {
+    setRepeatInterval(prev => {
+      const next = Math.min(10, Math.max(1, prev + delta));
+      try {
+        localStorage.setItem('physics-app-repeat-interval', String(next));
+      } catch {}
+      return next;
+    });
+  };
+
   const handleEditModeChange = (value: boolean) => {
     setIsCatalogEditMode(value);
     setSelectedFolderId(null);
@@ -141,7 +180,13 @@ export function App() {
         </div>
       </header>
 
-      <main className="min-h-0 flex-1 overflow-y-auto p-4 pb-6">
+      <main
+        className={
+          activeTab === 'train'
+            ? 'min-h-0 flex-1 overflow-hidden p-0'
+            : 'min-h-0 flex-1 overflow-y-auto p-4 pb-6'
+        }
+      >
         {activeTab === 'formulas' && (
           <CatalogView
             isEditMode={isCatalogEditMode}
@@ -154,7 +199,13 @@ export function App() {
         )}
 
         {activeTab === 'train' && (
-          <TrainingView formulas={selectedFormulas} allFormulas={formulas} onGoToCatalog={() => setActiveTab('formulas')} />
+          <TrainingView
+            formulas={selectedFormulas}
+            allFormulas={formulas}
+            onGoToCatalog={() => setActiveTab('formulas')}
+            masteryTarget={masteryTarget}
+            repeatInterval={repeatInterval}
+          />
         )}
 
         {activeTab === 'stats' && (
@@ -169,11 +220,78 @@ export function App() {
         {activeTab === 'settings' && (
           <div className="space-y-4">
             <h2 className="text-xl font-bold">Настройки</h2>
+
             <div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] flex items-center justify-between">
-              <span>Тёмная тема</span>
-              <button onClick={toggleTheme} className="px-3 py-1 rounded-xl bg-[#0E7490] hover:bg-[#0891B2] text-white text-sm transition-colors">
+              <span className="font-medium">Тёмная тема</span>
+              <button onClick={toggleTheme} className="px-3.5 py-1.5 rounded-xl bg-[#0E7490] hover:bg-[#0891B2] text-white text-sm font-medium transition-colors">
                 {theme === 'dark' ? 'Вкл' : 'Выкл'}
               </button>
+            </div>
+
+            <div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] space-y-4">
+              <h3 className="text-sm font-semibold uppercase tracking-wide text-[#4F6F75] dark:text-[#8FB3B8]">
+                Тренажёр
+              </h3>
+
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-medium text-sm">Повторений для зачёта</div>
+                  <div className="text-xs text-[#4F6F75] dark:text-[#8FB3B8]">
+                    Сколько верных вводов нужно для освоения формулы
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => updateMasteryTarget(-1)}
+                    disabled={masteryTarget <= 1}
+                    aria-label="Уменьшить число повторений"
+                    className="w-8 h-8 rounded-lg border border-[#D8ECEE] dark:border-[#243D42] flex items-center justify-center text-[#102A2E] dark:text-[#E6F4F5] disabled:opacity-40"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <span className="w-6 text-center font-semibold text-sm">{masteryTarget}</span>
+                  <button
+                    type="button"
+                    onClick={() => updateMasteryTarget(1)}
+                    disabled={masteryTarget >= 5}
+                    aria-label="Увеличить число повторений"
+                    className="w-8 h-8 rounded-lg border border-[#D8ECEE] dark:border-[#243D42] flex items-center justify-center text-[#102A2E] dark:text-[#E6F4F5] disabled:opacity-40"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="border-t border-[#D8ECEE] dark:border-[#243D42] pt-4 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-medium text-sm">Интервал повторения</div>
+                  <div className="text-xs text-[#4F6F75] dark:text-[#8FB3B8]">
+                    Через сколько новых формул возвращать старую
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => updateRepeatInterval(-1)}
+                    disabled={repeatInterval <= 1}
+                    aria-label="Уменьшить интервал повторения"
+                    className="w-8 h-8 rounded-lg border border-[#D8ECEE] dark:border-[#243D42] flex items-center justify-center text-[#102A2E] dark:text-[#E6F4F5] disabled:opacity-40"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <span className="w-6 text-center font-semibold text-sm">{repeatInterval}</span>
+                  <button
+                    type="button"
+                    onClick={() => updateRepeatInterval(1)}
+                    disabled={repeatInterval >= 10}
+                    aria-label="Увеличить интервал повторения"
+                    className="w-8 h-8 rounded-lg border border-[#D8ECEE] dark:border-[#243D42] flex items-center justify-center text-[#102A2E] dark:text-[#E6F4F5] disabled:opacity-40"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -248,5 +366,3 @@ export function App() {
 }
 
 export default App;
-
-
