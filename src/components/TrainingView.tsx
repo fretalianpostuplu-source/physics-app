@@ -155,15 +155,25 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const [cardPhase, setCardPhase] = useState<CardPhase>('idle');
 
   // Загрузка или инициализация сессии при изменении выбранных формул
+  const sessionReadyRef = useRef(false);
+  const prevFormulaIdsKeyRef = useRef<string>('');
+  const prevMasteryTargetRef = useRef<number>(masteryTarget);
+
   useEffect(() => {
     if (formulas.length === 0) return;
 
     const formulaIds = formulas.map((f) => f.id);
+    const formulaIdsSortedStr = [...formulaIds].sort().join(',');
+    prevFormulaIdsKeyRef.current = formulaIdsSortedStr;
+
     const saved = loadActiveSession();
 
     let loadedSession: ActiveTrainingSession | null = null;
-    if (saved && saved.formulaIds.length === formulaIds.length && saved.formulaIds.every((id, idx) => id === formulaIds[idx])) {
-      loadedSession = saved;
+    if (saved && saved.formulaIds && saved.formulaIds.length > 0) {
+      const savedSortedStr = [...saved.formulaIds].sort().join(',');
+      if (savedSortedStr === formulaIdsSortedStr) {
+        loadedSession = saved;
+      }
     }
 
     if (loadedSession) {
@@ -196,11 +206,15 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
 
     setCardPhase('idle');
     setRoundKey((k) => k + 1);
-  }, [formulaIdsKey, masteryTarget]);
+    sessionReadyRef.current = true;
+  }, [formulaIdsKey]);
 
   // Обработка изменения masteryTarget во время сессии без сброса прогресса
   useEffect(() => {
     if (formulas.length === 0) return;
+    if (!sessionReadyRef.current) return;
+    if (prevMasteryTargetRef.current === masteryTarget) return;
+    prevMasteryTargetRef.current = masteryTarget;
 
     setMasteryMap((prevMap) => {
       const updatedMap = { ...prevMap };
@@ -238,7 +252,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       hasProgress: hasProgressRef.current,
       paused: false,
     });
-  }, [masteryTarget]);
+  }, [masteryTarget, formulas, masteryMap, currentId]);
 
   const currentFormula = useMemo(
     () => (currentId ? formulaById.get(currentId) ?? null : null),
@@ -400,6 +414,11 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       setCardPhase('leaving');
 
       leaveTimerRef.current = window.setTimeout(() => {
+        setStatus('idle');
+        setPlaced({});
+        setWrongSlotIds(new Set());
+        setFlipped(false);
+
         const rest = queueRef.current.filter((id) => id !== finishedId);
         let nextQueue: string[];
         if (mastered) {
@@ -887,7 +906,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         const visibleTile = isBeingDraggedFromHere ? undefined : placedTile;
         const isHovered = dragging !== null && hoveredSlotId === node.slotId;
         const isWrong = wrongSlotIds.has(node.slotId) && status === 'wrong';
-        const isCorrect = status === 'correct';
+        const isCorrect = status === 'correct' && cardPhase !== 'entering';
 
         let cls =
           'w-[38px] h-[38px] min-w-[38px] rounded-lg border-[1.5px] inline-flex items-center justify-center align-middle transition-colors touch-none select-none';
