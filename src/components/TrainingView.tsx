@@ -469,11 +469,8 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
 
   if (!currentFormula || !puzzle) return null;
 
-  const bg = isDark ? '#0B1517' : '#F4F7F8';
-  const text = isDark ? '#E6F4F5' : '#102A2E';
-
   return (
-    <div className="min-h-[calc(100vh-70px)] p-4" style={{ background: bg, color: text }}>
+    <div className="min-h-[calc(100vh-70px)] p-4 bg-transparent">
       <div className="mb-2">
         <div className="text-sm font-semibold text-center mb-1">{currentFormula.title}</div>
         <div className="w-full bg-[#E2EEF0] dark:bg-[#162629] rounded-full h-2 overflow-hidden">
@@ -513,20 +510,23 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
 
       <div className="flex justify-center">
         <div
-          className="relative w-[320px] h-[220px] perspective-1200 cursor-pointer"
+          className="relative w-[320px] h-[220px] cursor-pointer"
+          style={{ perspective: '1200px' }}
           onClick={() => {
             if (status === 'wrong' || status === 'correct') setFlipped(!flipped);
           }}
         >
           <div
-            className="absolute inset-0 w-full h-full transition-transform duration-500 transform-style-preserve-3d"
+            className="absolute inset-0 w-full h-full relative transition-transform duration-500 overflow-hidden"
             style={{
+              transformStyle: 'preserve-3d',
               transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
             }}
           >
             {/* лицевая сторона */}
             <div
-              className="absolute inset-0 w-full h-full rounded-2xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] shadow-lg backface-hidden p-4 flex flex-col"
+              className={`absolute inset-0 w-full h-full rounded-2xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] shadow-lg p-4 flex flex-col overflow-hidden ${flipped ? 'pointer-events-none' : ''}`}
+              style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
             >
               <h3 className="text-center font-bold text-lg mb-3">{currentFormula.title}</h3>
               <div className="grid grid-cols-6 gap-2 mb-3">
@@ -571,9 +571,14 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             </div>
             {/* обратная сторона */}
             <div
-              className="absolute inset-0 w-full h-full rounded-2xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] shadow-lg backface-hidden p-4 flex flex-col transform rotateY-180"
+              className={`absolute inset-0 w-full h-full rounded-2xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] shadow-lg p-4 flex flex-col overflow-hidden ${!flipped ? 'pointer-events-none' : ''}`}
+              style={{
+                backfaceVisibility: 'hidden',
+                WebkitBackfaceVisibility: 'hidden',
+                transform: 'rotateY(180deg)',
+              }}
             >
-              <h3 className="text-center font-bold text-lg mb-3">Правильный ответ</h3>
+              <h3 className="text-center font-bold text-lg mb-3 text-[#102A2E] dark:text-[#E6F4F5]">Правильный ответ</h3>
               <div className="flex-1 items-center justify-center min-h-[80px]">
                 <MathRenderer
                   nodes={[
@@ -581,10 +586,10 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                     { type: 'operator', id: 'eq', value: '=' },
                     ...(currentFormula.rhsParts[0] || []),
                   ]}
-                  className="text-xl"
+                  className="text-xl text-[#102A2E] dark:text-[#E6F4F5]"
                 />
               </div>
-              <div className="mt-3 space-y-1">
+              <div className="mt-3 max-h-44 overflow-y-auto pr-1 space-y-1">
                 {currentFormula.variables.map((variable) => (
                   <div
                     key={variable.tileKey}

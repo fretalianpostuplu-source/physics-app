@@ -3,6 +3,7 @@ import { BookOpen, Play, BarChart2, Settings as SettingsIcon, FolderPlus, Plus, 
 import { db, initializeDatabase } from './db/database';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { CatalogView } from './components/CatalogView';
+import { TrainingView } from './components/TrainingView';
 import { FormulaEditor } from './components/FormulaEditor';
 import { Formula } from './types/models';
 
@@ -96,9 +97,10 @@ export function App() {
   }, [applyTheme, theme]);
 
   const formulasCount = useLiveQuery(() => db.formulas.count(), []) ?? 0;
-  const learnedCount = useLiveQuery(() => db.formulas.where('masteryCount').aboveOrEqual(2).count(), []) ?? 0;
   const totalAttempts = useLiveQuery(() => db.formulas.toArray().then(arr => arr.reduce((acc, f) => acc + (f.totalAttempts || 0), 0)), []) ?? 0;
   const correctAttempts = useLiveQuery(() => db.formulas.toArray().then(arr => arr.reduce((acc, f) => acc + (f.correctAttempts || 0), 0)), []) ?? 0;
+  const formulas = useLiveQuery(() => db.formulas.toArray(), []) ?? [];
+  const selectedFormulas = formulas.filter(f => f.enabled);
 
   const toggleTheme = async () => {
     const nextTheme = theme === 'light' ? 'dark' : 'light';
@@ -152,12 +154,7 @@ export function App() {
         )}
 
         {activeTab === 'train' && (
-          <div className="space-y-4">
-            <h2 className="text-xl font-bold">Тренажёр формул</h2>
-            <div className="bg-white dark:bg-[#162629] p-6 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] text-center space-y-4">
-              <p className="text-sm text-[#4F6F75] dark:text-[#8FB3B8]">Выучено: {learnedCount} из {formulasCount}</p>
-            </div>
-          </div>
+          <TrainingView formulas={selectedFormulas} allFormulas={formulas} onGoToCatalog={() => setActiveTab('formulas')} />
         )}
 
         {activeTab === 'stats' && (
