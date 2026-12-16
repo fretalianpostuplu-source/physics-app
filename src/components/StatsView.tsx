@@ -115,39 +115,48 @@ export function StatsView({ formulas, folders, masteryTarget }: StatsViewProps) 
             <div className="absolute inset-0 flex items-center justify-center text-[11px] font-semibold text-[#102A2E] dark:text-[#E6F4F5]">{stats.percent}%</div>
           </div>
           <button onClick={() => toggleFolder(folder.id)} aria-label="Раскрыть" className="p-1 rounded-lg text-[#4F6F75] hover:text-[#0E7490] dark:hover:text-[#14B8A6] shrink-0">
-            <ChevronDown className={`w-5 h-5 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} />
+            <ChevronDown className={`w-5 h-5 transition-transform duration-300 ease-out ${isExpanded ? 'rotate-180' : ''}`} />
           </button>
         </div>
-        {isExpanded && (
-          <div className="border-t border-[#D8ECEE] dark:border-[#243D42] mt-3 pt-2.5 space-y-2">
-            {!hasContent ? (
-              <div className="text-xs text-[#4F6F75] dark:text-[#8FB3B8] text-center py-2">Раздел пуст</div>
-            ) : (
-              <>
-                {childFolders.map(child => renderFolderNode(child, depth + 1))}
-                {directFormulas.map(f => {
-                  const m = f.masteryCount || 0;
-                  const isL = m >= masteryTarget;
-                  const att = f.totalAttempts || 0;
-                  const cor = f.correctAttempts || 0;
-                  return (
-                    <div key={f.id} className="flex items-center justify-between gap-2 text-xs bg-[#EDF6F7]/60 dark:bg-[#0E1A1C]/40 border border-[#D8ECEE]/70 dark:border-[#243D42]/60 px-3 py-2 rounded-xl">
-                      <span className="font-medium text-[#102A2E] dark:text-[#E6F4F5] truncate min-w-0 pr-2">{f.title}</span>
-                      <div className="flex items-center space-x-2 shrink-0">
-                        {att > 0 ? <span className="text-[#4F6F75] dark:text-[#8FB3B8]">{cor}/{att}</span> : <span className="text-[#4F6F75] dark:text-[#8FB3B8]">—</span>}
-                        {isL ? (
-                          <span className="inline-flex items-center gap-1 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-md font-semibold"><CheckCircle2 className="w-3.5 h-3.5" />Выучено</span>
-                        ) : (
-                          <span className="bg-[#0E7490]/15 dark:bg-[#14B8A6]/15 text-[#0E7490] dark:text-[#14B8A6] px-2 py-0.5 rounded-md font-semibold">{m}/{masteryTarget}</span>
-                        )}
+        <div
+          className={`grid ${!isExpanded ? 'pointer-events-none' : ''}`}
+          style={{
+            gridTemplateRows: isExpanded ? '1fr' : '0fr',
+            opacity: isExpanded ? 1 : 0,
+            transition: 'grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out',
+          }}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <div className="border-t border-[#D8ECEE] dark:border-[#243D42] mt-3 pt-2.5 space-y-2">
+              {!hasContent ? (
+                <div className="text-xs text-[#4F6F75] dark:text-[#8FB3B8] text-center py-2">Раздел пуст</div>
+              ) : (
+                <>
+                  {childFolders.map(child => renderFolderNode(child, depth + 1))}
+                  {directFormulas.map(f => {
+                    const m = f.masteryCount || 0;
+                    const isL = m >= masteryTarget;
+                    const att = f.totalAttempts || 0;
+                    const cor = f.correctAttempts || 0;
+                    return (
+                      <div key={f.id} className="flex items-center justify-between gap-2 text-xs bg-[#EDF6F7]/60 dark:bg-[#0E1A1C]/40 border border-[#D8ECEE]/70 dark:border-[#243D42]/60 px-3 py-2 rounded-xl">
+                        <span className="font-medium text-[#102A2E] dark:text-[#E6F4F5] truncate min-w-0 pr-2">{f.title}</span>
+                        <div className="flex items-center space-x-2 shrink-0">
+                          {att > 0 ? <span className="text-[#4F6F75] dark:text-[#8FB3B8]">{cor}/{att}</span> : <span className="text-[#4F6F75] dark:text-[#8FB3B8]">—</span>}
+                          {isL ? (
+                            <span className="inline-flex items-center gap-1 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-md font-semibold"><CheckCircle2 className="w-3.5 h-3.5" />Выучено</span>
+                          ) : (
+                            <span className="bg-[#0E7490]/15 dark:bg-[#14B8A6]/15 text-[#0E7490] dark:text-[#14B8A6] px-2 py-0.5 rounded-md font-semibold">{m}/{masteryTarget}</span>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </>
-            )}
+                    );
+                  })}
+                </>
+              )}
+            </div>
           </div>
-        )}
+        </div>
       </div>
     );
   };
@@ -215,11 +224,19 @@ export function StatsView({ formulas, folders, masteryTarget }: StatsViewProps) 
                     <div className="absolute inset-0 flex items-center justify-center text-[11px] font-semibold text-[#102A2E] dark:text-[#E6F4F5]">{unPercent}%</div>
                   </div>
                   <button onClick={() => toggleFolder('unassigned')} aria-label="Раскрыть" className="p-1 rounded-lg text-[#4F6F75] hover:text-[#0E7490] dark:hover:text-[#14B8A6] shrink-0">
-                    <ChevronDown className={`w-5 h-5 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} />
+                    <ChevronDown className={`w-5 h-5 transition-transform duration-300 ease-out ${isExpanded ? 'rotate-180' : ''}`} />
                   </button>
                 </div>
-                {isExpanded && (
-                  <div className="border-t border-[#D8ECEE] dark:border-[#243D42] mt-3 pt-2.5 space-y-1.5">
+                <div
+                  className={`grid ${!isExpanded ? 'pointer-events-none' : ''}`}
+                  style={{
+                    gridTemplateRows: isExpanded ? '1fr' : '0fr',
+                    opacity: isExpanded ? 1 : 0,
+                    transition: 'grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out',
+                  }}
+                >
+                  <div className="min-h-0 overflow-hidden">
+                    <div className="border-t border-[#D8ECEE] dark:border-[#243D42] mt-3 pt-2.5 space-y-1.5">
                     {unassignedFormulas.map(f => {
                       const m = f.masteryCount || 0;
                       const isL = m >= masteryTarget;
@@ -239,8 +256,9 @@ export function StatsView({ formulas, folders, masteryTarget }: StatsViewProps) 
                         </div>
                       );
                     })}
+                    </div>
                   </div>
-                )}
+                </div>
               </>
             );
           })()}
