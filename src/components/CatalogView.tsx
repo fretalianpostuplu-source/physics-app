@@ -180,7 +180,7 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
             <button onClick={e => handleDeleteFormula(formula.id, e)} className="p-1.5 rounded-lg text-red-500" aria-label="Удалить формулу"><Trash2 className="w-4 h-4" /></button>
           </div>}
         </div>
-        <div className="bg-[#EDF6F7] dark:bg-[#19282B] p-3 rounded-xl overflow-x-auto text-center flex items-center justify-center space-x-2">
+        <div className="bg-[#EDF6F7] dark:bg-[#0E1A1C]/80 p-3 rounded-xl overflow-x-auto text-center flex items-center justify-center space-x-2 border border-transparent dark:border-[#243D42]">
           <MathRenderer nodes={formula.lhs} /><span className="font-sans px-1">=</span>
           {formula.rhsParts.map((part, idx) => <div key={idx} className="flex items-center space-x-2">{idx > 0 && <span className="px-1">=</span>}<MathRenderer nodes={part} /></div>)}
         </div>
@@ -191,7 +191,7 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
           <div className="grid" style={{ gridTemplateRows: isExpanded ? '1fr' : '0fr', opacity: isExpanded ? 1 : 0, transition: 'grid-template-rows 280ms cubic-bezier(0.4, 0, 0.2, 1), opacity 220ms ease' }}>
             <div className={`min-h-0 overflow-hidden ${!isExpanded ? 'pointer-events-none' : ''}`}>
               <div className="mt-2 space-y-1.5 pt-2 border-t border-[#D8ECEE] dark:border-[#243D42]">
-                {formula.variables.map((variable, index) => <div key={index} className="flex items-start justify-between gap-2 text-xs bg-[#EDF6F7]/50 dark:bg-[#1B2B2E]/70 px-2.5 py-1.5 rounded-lg">
+                {formula.variables.map((variable, index) => <div key={index} className="flex items-start justify-between gap-2 text-xs bg-[#EDF6F7]/60 dark:bg-[#0E1A1C]/30 border border-[#D8ECEE]/70 dark:border-[#243D42]/50 px-3 py-2 rounded-xl">
                   <div className="flex min-w-0 items-baseline space-x-2 leading-snug"><MathRenderer nodes={[variable.node]} className="text-sm leading-snug text-slate-900 dark:text-slate-100" /><span className="min-w-0 text-slate-900 dark:text-slate-100 leading-snug">— {variable.description}</span></div>
                   <UnitRenderer unit={variable.unit} className="self-center shrink-0 bg-white dark:bg-[#1B2B2E] px-1.5 py-0.5 rounded text-slate-900 dark:text-slate-100 border border-[#D8ECEE] dark:border-[#243D42]" />
                 </div>)}

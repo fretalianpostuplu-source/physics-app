@@ -1233,11 +1233,11 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                       className="text-xl text-[#102A2E] dark:text-[#E6F4F5]"
                     />
                   </div>
-                  <div className="mt-2 max-h-44 overflow-y-auto touch-pan-y pr-1 space-y-1">
+                  <div className="mt-2 max-h-44 overflow-y-auto touch-pan-y pr-1 space-y-1.5">
                     {currentFormula.variables.map((variable) => (
                       <div
                         key={variable.tileKey}
-                        className="flex items-start justify-between gap-2 text-xs bg-[#EDF6F7]/50 dark:bg-[#1B2B2E]/70 px-2.5 py-1.5 rounded-lg"
+                        className="flex items-start justify-between gap-2 text-xs bg-[#EDF6F7]/60 dark:bg-[#0E1A1C]/30 border border-[#D8ECEE]/70 dark:border-[#243D42]/50 px-3 py-2 rounded-xl"
                       >
                         <div className="flex min-w-0 items-baseline space-x-2 leading-snug">
                           <MathRenderer
