@@ -23,7 +23,8 @@ function readClampedInt(key: string, fallback: number, min: number, max: number)
 export function App() {
   const [activeTab, setActiveTab] = useState<'formulas' | 'train' | 'stats' | 'settings'>(() => {
     const s = loadActiveSession();
-    return Boolean(s?.hasProgress && !s.paused) ? 'train' : 'formulas';
+    const hasDraft = Boolean(s?.draft && Object.keys(s.draft.placed).length > 0);
+    return Boolean(s && !s.paused && (s.hasProgress || hasDraft)) ? 'train' : 'formulas';
   });
   const [pendingLeaveTab, setPendingLeaveTab] = useState<'formulas' | 'stats' | null>(null);
   const [showResumeModal, setShowResumeModal] = useState(false);
@@ -203,7 +204,8 @@ export function App() {
           s,
           formulas.filter((f) => f.enabled).map((f) => f.id)
         );
-        if (synced.queue.length === 0) {
+        const hasDraft = Boolean(s.draft && Object.keys(s.draft.placed).length > 0);
+        if (synced.queue.length === 0 && !hasDraft) {
           saveActiveSession(null);
           handleEditModeChange(false);
           setNewFolderSignal(0);
@@ -212,11 +214,14 @@ export function App() {
         }
       }
       if (s?.mode && s.mode !== trainingMode) {
-        saveActiveSession(null);
-        handleEditModeChange(false);
-        setNewFolderSignal(0);
-        setActiveTab(tab);
-        return;
+        const hasDraft = Boolean(s.draft && Object.keys(s.draft.placed).length > 0);
+        if (!hasDraft) {
+          saveActiveSession(null);
+          handleEditModeChange(false);
+          setNewFolderSignal(0);
+          setActiveTab(tab);
+          return;
+        }
       }
       if (s?.hasProgress && s.paused) {
         setShowResumeModal(true);
@@ -238,10 +243,11 @@ export function App() {
     // tab is 'formulas' or 'stats', and activeTab might be 'train'
     if (activeTab === 'train') {
       const session = loadActiveSession();
-      if (session?.hasProgress && !session.paused) {
+      const hasDraft = Boolean(session?.draft && Object.keys(session.draft.placed).length > 0);
+      if ((session?.hasProgress || hasDraft) && !session?.paused) {
         setPendingLeaveTab(tab);
         return;
-      } else {
+      } else if (!hasDraft) {
         saveActiveSession(null);
       }
     }

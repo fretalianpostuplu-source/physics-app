@@ -98,10 +98,7 @@ export function syncSessionWithFormulas(
       ? session.currentId
       : existingQueue[0] ?? null;
 
-  const draft =
-    session.draft && session.draft.formulaId === currentId
-      ? session.draft
-      : undefined;
+  const draft = session.draft;
 
   return {
     ...session,

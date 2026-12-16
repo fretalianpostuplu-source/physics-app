@@ -367,6 +367,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       hasProgress: hasProgressRef.current,
       paused: false,
       mode,
+      draft: loadActiveSession()?.draft,
     });
   }, [masteryTarget, formulas, masteryMap, currentId]);
 
@@ -458,6 +459,14 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   }, []);
 
   useEffect(() => {
+    const savedDraft = loadActiveSession()?.draft;
+    const f = currentId ? formulaByIdRef.current.get(currentId) : null;
+    if (mode === 'assemble' && savedDraft && f && savedDraft.formulaId === f.id && savedDraft.rhsJson === JSON.stringify(f.rhsParts)) {
+      setPuzzle(savedDraft.puzzle);
+      setPlaced(savedDraft.placed as unknown as PlacedRecord);
+      return;
+    }
+
     if (prebuiltRoundRef.current === roundKey) {
       prebuiltRoundRef.current = null;
       return;
@@ -468,7 +477,6 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       setSelectedOptionId(null);
       return;
     }
-    const f = formulaByIdRef.current.get(currentId);
     if (!f) return;
     const p = buildFormulaPuzzle(f, allFormulasRef.current, 12);
     setPuzzle(p);
