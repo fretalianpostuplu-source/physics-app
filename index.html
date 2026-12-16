@@ -11,43 +11,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" id="meta-color-scheme" content="light dark" />
-    <meta name="theme-color" id="theme-color-meta" content="#0d6e7c" />
-<script>
-  (function () {
-    const saved = localStorage.getItem('physics-theme'); // 'dark' | 'light'
-    const isDark = saved === 'dark';
-    document.documentElement.classList.toggle('dark', isDark);
-    document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
-    const meta = document.getElementById('theme-color-meta');
-    if (meta) meta.setAttribute('content', isDark ? '#0f172a' : '#0d6e7c');
-  })();
-</script>
-      try {
-        const theme = localStorage.getItem('physics-app-theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-        const isDark = theme === 'dark';
-        document.documentElement.classList.toggle('dark', isDark);
-        document.documentElement.style.colorScheme = isDark ? 'dark' : 'light dark';
-        document.getElementById('meta-color-scheme')?.setAttribute('content', isDark ? 'dark' : 'light dark');
-        document.documentElement.style.backgroundColor = isDark ? '#0B1517' : '#F4F7F8';
-        document.documentElement.style.color = isDark ? '#F8FAFC' : '#0F172A';
-        const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-        if (themeColorMeta) {
-          themeColorMeta.setAttribute('content', isDark ? '#0B1517' : '#F4F7F8');
-        }
-      } catch (e) {}
+    <meta name="theme-color" id="theme-color-meta" content="#0E6B74" />
+    <script>
+      (function () {
+        try {
+          const saved = localStorage.getItem('physics-app-theme');
+          const isDark = saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+          const metaScheme = document.getElementById('meta-color-scheme');
+          if (metaScheme) metaScheme.setAttribute('content', isDark ? 'dark' : 'light dark');
+          const meta = document.getElementById('theme-color-meta');
+          if (meta) meta.setAttribute('content', isDark ? '#0B1517' : '#0E6B74');
+        } catch (e) {}
+      })();
     </script>
   </head>
-  <body class="bg-[#F4F7F8] dark:bg-[#0B1517] text-[#102A2E] antialiased">
-    <script>
-      try {
-        const theme = localStorage.getItem('physics-app-theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-        if (theme === 'dark') {
-          document.documentElement.classList.add('dark');
-        } else {
-          document.documentElement.classList.remove('dark');
-        }
-      } catch (e) {}
-    </script>
+  <body class="bg-[#F4F7F8] dark:bg-[#0E1A1C] text-[#102A2E] antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

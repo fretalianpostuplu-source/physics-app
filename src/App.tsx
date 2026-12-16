@@ -135,7 +135,7 @@ export function App() {
     document.documentElement.style.color = isDark ? '#F8FAFC' : '#0F172A';
     const themeColorMeta = document.querySelector('meta[name="theme-color"]');
     if (themeColorMeta) {
-      themeColorMeta.setAttribute('content', isDark ? '#0B1517' : '#F4F7F8');
+      themeColorMeta.setAttribute('content', isDark ? '#0B1517' : '#0E6B74');
     }
   }, []);
 
@@ -334,7 +334,7 @@ export function App() {
 
   return (
     <div className="h-dvh overflow-hidden bg-[#F4F7F8] dark:bg-[#0E1A1C] text-[#102A2E] dark:text-[#E6F4F5] flex flex-col max-w-md mx-auto relative shadow-2xl">
-      <header className="bg-[#0E7490] dark:bg-[#0B1517] text-white px-4 py-3 rounded-b-2xl shadow-md flex items-center justify-between z-10">
+      <header className="bg-[#0E6B74] dark:bg-[#0B1517] text-white px-4 py-3 rounded-b-2xl shadow-md flex items-center justify-between z-10">
         <div className="flex items-center space-x-2 min-w-0">
           <button onClick={() => handleTabChange('settings')} className="p-2 rounded-xl hover:bg-white/10 transition-colors shrink-0">
             <SettingsIcon className="w-6 h-6" />
