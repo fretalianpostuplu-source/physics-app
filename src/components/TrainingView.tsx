@@ -1096,13 +1096,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         const isWrong = wrongSlotIds.has(node.slotId) && status === 'wrong';
         const isCorrect = status === 'correct' && cardPhase !== 'entering';
 
-        const hasFuncSlot =
-          (visibleTile?.nodes.some((n) => n.type === 'func')) ||
-          node.expectedNodes.some((n) => n.type === 'func');
-
-        let cls = hasFuncSlot
-          ? 'h-[38px] w-auto min-w-[3rem] px-2 rounded-lg border-[1.5px] inline-flex items-center justify-center align-middle transition-colors touch-none select-none'
-          : 'w-[38px] h-[38px] min-w-[38px] rounded-lg border-[1.5px] inline-flex items-center justify-center align-middle transition-colors touch-none select-none';
+        let cls = 'w-[38px] h-[38px] min-w-[38px] shrink-0 rounded-lg border-[1.5px] inline-flex items-center justify-center align-middle transition-colors touch-none select-none';
 
         if (isCorrect) {
           cls += ' border-emerald-500 bg-emerald-500/15';
@@ -1128,10 +1122,11 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           >
             {visibleTile ? (
               <span
-                className={`text-[#102A2E] dark:text-[#E6F4F5] whitespace-nowrap ${getTileFontClass(
-                  visibleTile,
-                  true
-                )}`}
+                className={`text-[#102A2E] dark:text-[#E6F4F5] whitespace-nowrap ${
+                  visibleTile.nodes.some((n) => n.type === 'func')
+                    ? 'text-[11px] leading-none whitespace-nowrap'
+                    : getTileFontClass(visibleTile, true)
+                }`}
               >
                 {renderTileNodes(visibleTile.nodes)}
               </span>
@@ -1252,10 +1247,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       </div>
 
       {dragging && (() => {
-        const hasFuncDrag = dragging.tile.nodes.some((n) => n.type === 'func');
-        const dragBoxCls = hasFuncDrag
-          ? `h-[44px] w-auto min-w-[3rem] px-2.5 rounded-lg flex items-center justify-center shadow-md opacity-90 ${tileBg}`
-          : `w-[44px] h-[44px] rounded-lg flex items-center justify-center shadow-md opacity-90 ${tileBg}`;
+        const dragBoxCls = `w-[44px] h-[44px] rounded-lg flex items-center justify-center shadow-md opacity-90 ${tileBg}`;
         return createPortal(
           <div
             className="fixed pointer-events-none z-50"
@@ -1266,7 +1258,13 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             }}
           >
             <div className={dragBoxCls}>
-              <span className={getTileFontClass(dragging.tile, true)}>
+              <span
+                className={
+                  dragging.tile.nodes.some((n) => n.type === 'func')
+                    ? 'text-[11px] leading-none whitespace-nowrap'
+                    : getTileFontClass(dragging.tile, true)
+                }
+              >
                 {renderTileNodes(dragging.tile.nodes)}
               </span>
             </div>
