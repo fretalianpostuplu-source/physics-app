@@ -82,7 +82,7 @@ function renderNodesList(nodes: MathNode[]): React.ReactNode[] {
 function renderFuncWithSup(node: MathFuncNode, supNodes: MathNode[], keyIndex: number): React.ReactNode {
   return (
     <span key={node.id || keyIndex} className="inline-flex items-center not-italic whitespace-nowrap">
-      <span className="self-end inline-flex items-center font-sans font-medium whitespace-nowrap">
+      <span className="inline-flex items-center font-sans font-medium whitespace-nowrap">
         <span>{node.name}</span>
         {node.base !== undefined && (
           <sub
@@ -93,7 +93,7 @@ function renderFuncWithSup(node: MathFuncNode, supNodes: MathNode[], keyIndex: n
           </sub>
         )}
       </span>
-      <span className="self-start mb-[0.9em] ml-[0.05em] text-[0.68em] leading-none inline-flex items-center not-italic font-sans font-normal">
+      <span className="relative -top-[0.42em] ml-[0.04em] text-[0.68em] leading-none not-italic font-sans font-normal inline-flex items-center">
         {supNodes.map(n => renderNode(n))}
       </span>
       <span className="inline-flex items-stretch mx-[1px]">
@@ -138,14 +138,14 @@ function renderNode(node: MathNode): React.ReactNode {
 
       const renderSub = () =>
         node.sub ? (
-          <span className="self-end ml-[0.05em] text-[0.68em] leading-none not-italic font-sans font-normal relative top-[0.18em]">
+          <span className="relative top-[0.32em] ml-[0.04em] text-[0.68em] leading-none not-italic font-sans font-normal inline-flex items-center">
             {node.sub.map(n => renderNode(n))}
           </span>
         ) : null;
 
       const renderSup = () =>
         node.sup ? (
-          <span className={node.sub !== undefined ? 'self-start mb-[1.15em] ml-[0.05em] text-[0.68em] leading-none not-italic font-sans font-normal inline-flex items-center' : 'self-start mb-[0.9em] ml-[0.05em] text-[0.68em] leading-none not-italic font-sans font-normal inline-flex items-center'}>
+          <span className="relative -top-[0.42em] ml-[0.04em] text-[0.68em] leading-none not-italic font-sans font-normal inline-flex items-center">
             {node.sup.map(n => renderNode(n))}
           </span>
         ) : null;
@@ -158,8 +158,8 @@ function renderNode(node: MathNode): React.ReactNode {
             <span className="inline-flex items-stretch mx-0.5">
               <span aria-hidden="true" className="w-[1.5px] shrink-0 self-stretch bg-current" />
               <span className="inline-flex items-center px-1">
-                <span className="inline-flex items-end">
-                  <span className="self-end inline-flex items-center">{baseEl}</span>
+                <span className="inline-flex items-center">
+                  <span className="inline-flex items-center">{baseEl}</span>
                   {!hasBoth && renderSub()}
                 </span>
               </span>
@@ -179,7 +179,7 @@ function renderNode(node: MathNode): React.ReactNode {
             </span>
           ) : (
             <span className="inline-flex items-center">
-              <span className="self-end inline-flex items-center">
+              <span className="inline-flex items-center">
                 {baseEl}
                 {!hasBoth && renderSub()}
               </span>
@@ -221,7 +221,7 @@ function renderNode(node: MathNode): React.ReactNode {
           key={node.id}
           className="inline-grid grid-rows-[1fr_auto_1fr] justify-items-center align-middle mx-0.5 px-0.5 my-0.5 whitespace-nowrap text-[0.88em]"
         >
-          <span className="self-end inline-flex items-center justify-center pb-0.5 px-1.5 text-center">
+          <span className="self-end inline-flex items-center justify-center pt-[0.35em] pb-0.5 px-1.5 text-center">
             {node.num.map(n => renderNode(n))}
           </span>
           <span aria-hidden="true" className="w-full justify-self-stretch h-[1.5px] bg-current my-[1px]" />
@@ -292,7 +292,7 @@ function renderNode(node: MathNode): React.ReactNode {
             )}
           </span>
           {node.sup && (
-            <span className="self-start mb-[0.9em] ml-[0.05em] text-[0.68em] leading-none not-italic font-sans font-normal inline-flex items-center">
+            <span className="relative -top-[0.42em] ml-[0.04em] text-[0.68em] leading-none not-italic font-sans font-normal inline-flex items-center">
               {node.sup.map(n => renderNode(n))}
             </span>
           )}

@@ -245,9 +245,13 @@ export function extractSymbols(nodes: Slot): Array<{ tileKey: string; node: Stor
       if (n.type === 'char') {
         if (['=', '+', '−', '-', '·', '±', ',', '…'].includes(n.value) || /^[0-9]$/.test(n.value)) continue;
         const subs: SubNode[] = [];
-        while (slot[i + 1]?.type === 'sub') {
+        while (slot[i + 1]?.type === 'sub' || slot[i + 1]?.type === 'sup') {
           const next = slot[++i];
-          if (next.type === 'sub') subs.push(next);
+          if (next.type === 'sub') {
+            subs.push(next);
+          } else if (next.type === 'sup' && !isPureNumericSlot(next.body)) {
+            walk(next.body);
+          }
         }
         const node = toStored([{ type: 'char', value: n.value }, ...subs])[0];
         const subSuffix = subs.map(s => `_${serializeAst(s.body)}`).join('');
@@ -259,7 +263,28 @@ export function extractSymbols(nodes: Slot): Array<{ tileKey: string; node: Stor
       else if (n.type === 'integral') { walk(n.target); if (n.variable) walk(n.variable); }
       else if (n.type === 'sum') { walk(n.top); walk(n.fromVar); walk(n.fromVal); walk(n.target); }
       else if (n.type === 'limit') { walk(n.variable); walk(n.to); walk(n.target); }
-      else if (n.type === 'vec') walk(n.body, true);
+      else if (n.type === 'vec') {
+        const subs: SubNode[] = [];
+        let peekIdx = i;
+        while (slot[peekIdx + 1]?.type === 'sub' || slot[peekIdx + 1]?.type === 'sup') {
+          const next = slot[++peekIdx];
+          if (next.type === 'sub') {
+            subs.push(next);
+          } else if (next.type === 'sup' && !isPureNumericSlot(next.body)) {
+            walk(next.body);
+          }
+        }
+        i = peekIdx;
+        if (n.body.length === 1 && n.body[0].type === 'char') {
+          const charNode = n.body[0];
+          const node = toStored([{ type: 'char', value: charNode.value }, ...subs])[0];
+          const subSuffix = subs.map(s => `_${serializeAst(s.body)}`).join('');
+          if (node?.type === 'symbol') add(`vec(${charNode.value}${subSuffix})`, { ...node, vector: true });
+        } else {
+          walk(n.body, true);
+          for (const sub of subs) walk(sub.body);
+        }
+      }
       else if (n.type === 'abs') walk(n.body, vector);
       else if (n.type === 'paren') walk(n.body, vector);
       else if (n.type === 'sqrt') { if (n.index && !isPureNumericSlot(n.index)) walk(n.index); walk(n.body); }

@@ -312,10 +312,10 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
             setCursor({ path, index: 0 });
           }}
           className={`inline-block ${
-            compact ? 'h-[1em] min-w-[0.85em] border' : 'h-[1em] min-w-[0.85em] border-2'
-          } border-dashed align-middle ${
-            activePath(path) ? 'border-[#0E7490] bg-[#0E7490]/10 dark:border-[#2DD4BF]' : 'border-[#8FB3B8]'
-          } rounded-sm`}
+            compact ? 'h-[1em] min-w-[0.75em]' : 'h-[1em] min-w-[0.75em]'
+          } align-middle ${
+            activePath(path) ? 'border-0 bg-transparent' : 'border border-[#8FB3B8]/60 dark:border-[#3A5960]'
+          } rounded`}
         />
       ) : null;
 
@@ -364,7 +364,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                       e.stopPropagation();
                       setCursor({ path: [...path, `${i}:num`], index: n.num.length });
                     }}
-                    className="self-end inline-flex items-center justify-center pt-[0.25em] pb-0.5 min-w-7 px-1 text-center"
+                    className="self-end inline-flex items-center justify-center pt-[0.35em] pb-0.5 min-w-7 px-1 text-center"
                   >
                     {child(n.num, [...path, `${i}:num`])}
                   </span>
@@ -469,7 +469,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                     e.stopPropagation();
                     setCursor({ path: basePath, index: n.body.length });
                   }}
-                  className="self-start mb-[0.9em] ml-[0.05em] text-[0.68em] leading-none inline-flex items-center"
+                  className="relative -top-[0.42em] ml-[0.04em] text-[0.68em] leading-none inline-flex items-center"
                 >
                   {child(n.body, basePath, true)}
                 </span>
@@ -517,7 +517,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                     e.stopPropagation();
                     setCursor({ path: basePath, index: n.body.length });
                   }}
-                  className="self-end ml-[0.05em] text-[0.68em] leading-none inline-flex items-center relative top-[0.2em]"
+                  className="relative top-[0.32em] ml-[0.04em] text-[0.68em] leading-none inline-flex items-center"
                 >
                   {child(n.body, basePath, true)}
                 </span>
@@ -754,11 +754,11 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
               const nextNode = i + 1 < slot.length ? slot[i + 1] : undefined;
               const hasSup = nextNode?.type === 'sup';
               const supPath = hasSup ? [...path, `${i + 1}:body`] : [];
-              const hasBaseOrSup = n.base !== undefined || hasSup;
+
               view = (
                 <span onClick={target} className="inline-flex items-center not-italic whitespace-nowrap">
                   <span className="inline-flex self-center font-sans font-medium whitespace-nowrap">
-                    <span className={hasBaseOrSup ? 'self-end' : ''}>{n.name}</span>
+                    <span>{n.name}</span>
                     {n.base !== undefined && (
                       <sub
                         onClick={(e) => {
@@ -777,7 +777,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                           e.stopPropagation();
                           setCursor({ path: supPath, index: nextNode.body.length });
                         }}
-                        className="self-start mb-[0.9em] ml-[0.05em] text-[0.68em] leading-none inline-flex items-center not-italic font-sans font-normal"
+                        className="relative -top-[0.42em] ml-[0.04em] text-[0.68em] leading-none inline-flex items-center not-italic font-sans font-normal"
                       >
                         {child(nextNode.body, supPath, true)}
                       </span>
