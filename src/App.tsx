@@ -160,7 +160,8 @@ export function App() {
   const handleToggleIdentifyMode = () => {
     const nextMode: TrainingMode = trainingMode === 'identify' ? 'assemble' : 'identify';
     const s = loadActiveSession();
-    if (s?.hasProgress) {
+    const hasDraft = Boolean(s?.draft && Object.keys(s.draft.placed).length > 0);
+    if (s?.hasProgress || hasDraft) {
       setPendingModeSwitch(nextMode);
     } else {
       saveActiveSession(null);
@@ -198,32 +199,30 @@ export function App() {
     if (tab === 'train') {
       const s = loadActiveSession();
       if (s) {
+        if (s.mode && s.mode !== trainingMode) {
+          saveActiveSession(null);
+          handleEditModeChange(false);
+          setNewFolderSignal(0);
+          setActiveTab(tab);
+          return;
+        }
         const synced = syncSessionWithFormulas(
           s,
           formulas.filter((f) => f.enabled).map((f) => f.id)
         );
-        const hasDraft = Boolean(s.draft && Object.keys(s.draft.placed).length > 0);
-        if (synced.queue.length === 0 && !hasDraft) {
+        if (synced.queue.length === 0) {
           saveActiveSession(null);
           handleEditModeChange(false);
           setNewFolderSignal(0);
           setActiveTab(tab);
           return;
         }
-      }
-      if (s?.mode && s.mode !== trainingMode) {
-        const hasDraft = Boolean(s.draft && Object.keys(s.draft.placed).length > 0);
-        if (!hasDraft) {
-          saveActiveSession(null);
-          handleEditModeChange(false);
-          setNewFolderSignal(0);
-          setActiveTab(tab);
+        const hasDraft = Boolean(synced.draft && Object.keys(synced.draft.placed).length > 0);
+        if (synced.paused && (synced.hasProgress || hasDraft)) {
+          setShowResumeModal(true);
           return;
         }
-      }
-      if (s?.hasProgress && s.paused) {
-        setShowResumeModal(true);
-        return;
+        saveActiveSession({ ...synced, paused: false });
       }
       handleEditModeChange(false);
       setNewFolderSignal(0);
@@ -238,7 +237,6 @@ export function App() {
       return;
     }
 
-    // tab is 'formulas' or 'stats', and activeTab might be 'train'
     if (activeTab === 'train') {
       const session = loadActiveSession();
       const hasDraft = Boolean(session?.draft && Object.keys(session.draft.placed).length > 0);
@@ -250,12 +248,28 @@ export function App() {
       }
     }
 
+    if (activeTab === 'settings') {
+      const session = loadActiveSession();
+      const hasDraft = Boolean(session?.draft && Object.keys(session.draft.placed).length > 0);
+      if (session) {
+        if (session.hasProgress || hasDraft) {
+          if (!session.paused) {
+            saveActiveSession({ ...session, paused: true });
+          }
+        } else {
+          saveActiveSession(null);
+        }
+      }
+    }
+
     if (tab !== 'formulas') {
       handleEditModeChange(false);
       setNewFolderSignal(0);
     }
     setActiveTab(tab);
   };
+
+  
 
   const showCatalogEditBar = activeTab === 'formulas' && isCatalogEditMode;
 

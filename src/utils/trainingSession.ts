@@ -1,4 +1,5 @@
-import type { FormulaPuzzle } from './formulaSlots';
+import type { FormulaPuzzle, TokenTile } from './formulaSlots';
+import { db } from '../db/database';
 
 export type SessionFormulaStats = {
   total: number;
@@ -11,7 +12,7 @@ export interface TrainingDraft {
   formulaId: string;
   rhsJson: string;
   puzzle: FormulaPuzzle;
-  placed: Record<string, string>;
+  placed: Record<string, TokenTile>;
 }
 
 export type ActiveTrainingSession = {
@@ -27,9 +28,16 @@ export type ActiveTrainingSession = {
   skippedIds?: string[];
 };
 
-import { db } from '../db/database';
-
 const STORAGE_KEY = 'physics_trainer_active_session';
+
+export function shuffleIds(ids: string[]): string[] {
+  const result = [...ids];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
 
 export function saveActiveSession(session: ActiveTrainingSession | null): void {
   try {
@@ -59,6 +67,7 @@ export function syncSessionWithFormulas(
   selectedIds: string[]
 ): ActiveTrainingSession {
   const selectedSet = new Set(selectedIds);
+  const prevFormulaSet = new Set(session.formulaIds || []);
 
   const masteryMap: Record<string, number> = {};
   for (const [id, val] of Object.entries(session.masteryMap || {})) {
@@ -82,14 +91,19 @@ export function syncSessionWithFormulas(
   );
   const queueSet = new Set(existingQueue);
 
+  const newlyAdded: string[] = [];
   for (const id of selectedIds) {
-    if (!selectedSet.has(id) || skippedSet.has(id)) continue;
-    if (!queueSet.has(id)) {
-      existingQueue.push(id);
-      queueSet.add(id);
-      if (masteryMap[id] === undefined) {
-        masteryMap[id] = 0;
-      }
+    if (prevFormulaSet.has(id) || skippedSet.has(id) || queueSet.has(id)) continue;
+    newlyAdded.push(id);
+  }
+
+  if (newlyAdded.length > 0) {
+    existingQueue.push(...shuffleIds(newlyAdded));
+  }
+
+  for (const id of selectedIds) {
+    if (masteryMap[id] === undefined) {
+      masteryMap[id] = 0;
     }
   }
 
@@ -98,11 +112,14 @@ export function syncSessionWithFormulas(
       ? session.currentId
       : existingQueue[0] ?? null;
 
-  const draft = session.draft;
+  const draft =
+    session.draft && currentId && session.draft.formulaId === currentId
+      ? session.draft
+      : undefined;
 
   return {
     ...session,
-    formulaIds: selectedIds,
+    formulaIds: [...selectedIds],
     queue: existingQueue,
     currentId,
     masteryMap,
@@ -117,12 +134,15 @@ export async function commitSessionStatsOnly(session: ActiveTrainingSession): Pr
   try {
     await db.transaction('rw', db.formulas, async () => {
       for (const [formulaId, stats] of Object.entries(session.pendingStats)) {
+        if (stats.total === 0 && stats.correct === 0) continue;
         const formula = await db.formulas.get(formulaId);
         if (formula) {
           const currentMastery = formula.masteryCount || 0;
           const newMastery = Math.max(0, currentMastery + stats.correct);
           await (db.formulas as any).update(formulaId, {
             masteryCount: newMastery,
+            totalAttempts: (formula.totalAttempts || 0) + stats.total,
+            correctAttempts: (formula.correctAttempts || 0) + stats.correct,
           });
         }
       }
@@ -135,23 +155,10 @@ export async function commitSessionStatsOnly(session: ActiveTrainingSession): Pr
 
 export async function finishTrainingSession(session: ActiveTrainingSession): Promise<void> {
   try {
-    await db.transaction('rw', db.formulas, async () => {
-      for (const [formulaId, stats] of Object.entries(session.pendingStats)) {
-        const formula = await db.formulas.get(formulaId);
-        if (formula) {
-          const currentMastery = formula.masteryCount || 0;
-          const newMastery = Math.max(0, currentMastery + stats.correct);
-          await (db.formulas as any).update(formulaId, {
-            masteryCount: newMastery,
-          });
-        }
-      }
-    });
-    // Clear session from localStorage after successful save
+    await commitSessionStatsOnly(session);
     saveActiveSession(null);
   } catch (e) {
     console.error('Failed to finish training session and save to IndexedDB:', e);
     throw e;
   }
 }
-
