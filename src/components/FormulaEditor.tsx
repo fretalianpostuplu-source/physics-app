@@ -53,6 +53,35 @@ function flattenFolders(folders: Folder[]) {
   return result;
 }
 
+function hasVisualVector(nodes: Slot): boolean {
+  for (const n of nodes) {
+    switch (n.type) {
+      case 'vec':
+        return true;
+      case 'frac':
+        if (hasVisualVector(n.num)) return true;
+        break;
+      case 'sup':
+      case 'abs':
+      case 'paren':
+        if (hasVisualVector(n.body)) return true;
+        break;
+      case 'func':
+        if (hasVisualVector(n.arg)) return true;
+        break;
+      case 'diff':
+      case 'integral':
+      case 'sum':
+      case 'limit':
+        if (hasVisualVector(n.target)) return true;
+        break;
+      default:
+        break;
+    }
+  }
+  return false;
+}
+
 export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: FormulaEditorProps) {
   const [tab, setTab] = useState<'formula' | 'description'>(() => {
     try {
@@ -353,7 +382,8 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
               );
               break;
             }
-            case 'frac':
+            case 'frac': {
+              const denHasVec = hasVisualVector(n.den);
               view = (
                 <span
                   onClick={target}
@@ -374,12 +404,14 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                       e.stopPropagation();
                       setCursor({ path: [...path, `${i}:den`], index: n.den.length });
                     }}
-                    className="self-start inline-flex items-center justify-center pt-1 min-w-7 px-1 text-center"
+                    className={`self-start inline-flex items-center justify-center ${denHasVec ? 'pt-[0.62em]' : 'pt-1'} min-w-7 px-1 text-center`}
                   >
                     {child(n.den, [...path, `${i}:den`])}
                   </span>
                 </span>
               );
+              break;
+            }
               break;
             case 'sqrt': {
               const bodyPath = [...path, `${i}:body`];
@@ -416,7 +448,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                         />
                       </svg>
                     </span>
-                    <span className="inline-flex items-center border-t-[1.5px] border-current pt-[2px] pl-[2px] pr-[3px] leading-none">
+                    <span className={`inline-flex items-center border-t-[1.5px] border-current ${hasVisualVector(n.body) ? 'pt-[0.55em]' : 'pt-[2px]'} pl-[2px] pr-[3px] leading-none`}>
                       {child(n.body, bodyPath)}
                     </span>
                   </span>

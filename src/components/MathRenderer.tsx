@@ -60,6 +60,36 @@ export const UnitRenderer: React.FC<UnitRendererProps> = ({ unit, className = ''
   </span>;
 };
 
+function hasMathVector(nodes: MathNode[]): boolean {
+  for (const node of nodes) {
+    switch (node.type) {
+      case 'symbol':
+        if (node.vector) return true;
+        if (node.sup && hasMathVector(node.sup)) return true;
+        break;
+      case 'parens':
+        if (hasMathVector(node.content)) return true;
+        if (node.sup && hasMathVector(node.sup)) return true;
+        break;
+      case 'func':
+        if (hasMathVector(node.arg)) return true;
+        break;
+      case 'fraction':
+        if (hasMathVector(node.num)) return true;
+        break;
+      case 'diff':
+      case 'integral':
+      case 'sum':
+      case 'limit':
+        if (hasMathVector(node.target)) return true;
+        break;
+      default:
+        break;
+    }
+  }
+  return false;
+}
+
 function renderNodesList(nodes: MathNode[]): React.ReactNode[] {
   const result: React.ReactNode[] = [];
   let i = 0;
@@ -216,6 +246,7 @@ function renderNode(node: MathNode): React.ReactNode {
     }
 
     case 'fraction': {
+      const denHasVec = hasMathVector(node.den);
       return (
         <span
           key={node.id}
@@ -225,7 +256,7 @@ function renderNode(node: MathNode): React.ReactNode {
             {node.num.map(n => renderNode(n))}
           </span>
           <span aria-hidden="true" className="w-full justify-self-stretch h-[1.5px] bg-current my-[1px]" />
-          <span className="self-start inline-flex items-center justify-center pt-1 px-1.5 text-center">
+          <span className={`self-start inline-flex items-center justify-center ${denHasVec ? 'pt-[0.58em]' : 'pt-1'} px-1.5 text-center`}>
             {node.den.map(n => renderNode(n))}
           </span>
         </span>
@@ -259,7 +290,7 @@ function renderNode(node: MathNode): React.ReactNode {
                 />
               </svg>
             </span>
-            <span className="inline-flex items-center border-t-[1.5px] border-current pt-[2px] pl-[2px] pr-[3px] leading-none">
+            <span className={`inline-flex items-center border-t-[1.5px] border-current ${hasMathVector(node.content) ? 'pt-[0.5em]' : 'pt-[2px]'} pl-[2px] pr-[3px] leading-none`}>
               {node.content.map(n => renderNode(n))}
             </span>
           </span>
