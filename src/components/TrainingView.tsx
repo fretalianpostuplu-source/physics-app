@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Formula } from '../types/models';
 import type { MathNode as AstMathNode } from '../utils/formulaAst';
 import {
@@ -893,14 +894,15 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
 
   const getTileFontClass = (tile: TokenTile, inSlot: boolean): string => {
     const vLen = visualLength(tile.nodes);
+    const hasFunc = tile.nodes.some((n) => n.type === 'func');
     if (inSlot) {
-      if (vLen >= 4) return 'text-[10px] leading-none tracking-tight font-serif';
-      if (vLen >= 2.6) return 'text-[13px] leading-none font-serif';
-      return 'text-[16px] leading-none font-serif';
+      if (hasFunc || vLen >= 4) return 'text-[11px] leading-none tracking-tight font-serif whitespace-nowrap';
+      if (vLen >= 2.6) return 'text-[13px] leading-none font-serif whitespace-nowrap';
+      return 'text-[16px] leading-none font-serif whitespace-nowrap';
     }
-    if (vLen >= 4) return 'text-[11px] leading-none tracking-tight font-serif';
-    if (vLen >= 2.6) return 'text-[14px] leading-none font-serif';
-    return 'text-[18px] leading-none font-serif';
+    if (hasFunc || vLen >= 4) return 'text-[11px] leading-none tracking-tight font-serif whitespace-nowrap';
+    if (vLen >= 2.6) return 'text-[14px] leading-none font-serif whitespace-nowrap';
+    return 'text-[18px] leading-none font-serif whitespace-nowrap';
   };
 
   const renderSkeletonList = (nodes: SkeletonNode[]): React.ReactNode => {
@@ -1094,8 +1096,14 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         const isWrong = wrongSlotIds.has(node.slotId) && status === 'wrong';
         const isCorrect = status === 'correct' && cardPhase !== 'entering';
 
-        let cls =
-          'w-[38px] h-[38px] min-w-[38px] rounded-lg border-[1.5px] inline-flex items-center justify-center align-middle transition-colors touch-none select-none';
+        const hasFuncSlot =
+          (visibleTile?.nodes.some((n) => n.type === 'func')) ||
+          node.expectedNodes.some((n) => n.type === 'func');
+
+        let cls = hasFuncSlot
+          ? 'h-[38px] w-auto min-w-[3rem] px-2 rounded-lg border-[1.5px] inline-flex items-center justify-center align-middle transition-colors touch-none select-none'
+          : 'w-[38px] h-[38px] min-w-[38px] rounded-lg border-[1.5px] inline-flex items-center justify-center align-middle transition-colors touch-none select-none';
+
         if (isCorrect) {
           cls += ' border-emerald-500 bg-emerald-500/15';
         } else if (isWrong) {
@@ -1210,8 +1218,8 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         }
       : cardPhase === 'entering'
         ? {
-            transform: 'translateY(10px) scale(0.95)',
-            opacity: 0.72,
+            transform: 'translateY(8px) scale(0.97)',
+            opacity: 0.25,
             transition: 'none',
           }
         : {
@@ -1243,24 +1251,29 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         </div>
       </div>
 
-      {dragging && (
-        <div
-          className="fixed pointer-events-none z-50"
-          style={{
-            left: dragging.x,
-            top: dragging.y - dragging.offsetY,
-            transform: 'translate(-50%, -50%) scale(1.06)',
-          }}
-        >
+      {dragging && (() => {
+        const hasFuncDrag = dragging.tile.nodes.some((n) => n.type === 'func');
+        const dragBoxCls = hasFuncDrag
+          ? `h-[44px] w-auto min-w-[3rem] px-2.5 rounded-lg flex items-center justify-center shadow-md opacity-90 ${tileBg}`
+          : `w-[44px] h-[44px] rounded-lg flex items-center justify-center shadow-md opacity-90 ${tileBg}`;
+        return createPortal(
           <div
-            className={`w-[44px] h-[44px] rounded-lg flex items-center justify-center shadow-md opacity-90 ${tileBg}`}
+            className="fixed pointer-events-none z-50"
+            style={{
+              left: dragging.x,
+              top: dragging.y - dragging.offsetY,
+              transform: 'translate(-50%, -50%) scale(1.06)',
+            }}
           >
-            <span className={getTileFontClass(dragging.tile, true)}>
-              {renderTileNodes(dragging.tile.nodes)}
-            </span>
-          </div>
-        </div>
-      )}
+            <div className={dragBoxCls}>
+              <span className={getTileFontClass(dragging.tile, true)}>
+                {renderTileNodes(dragging.tile.nodes)}
+              </span>
+            </div>
+          </div>,
+          document.body
+        );
+      })()}
 
       <div className="flex-1 flex items-center justify-center my-2">
         <div className="relative w-full max-w-[340px]">

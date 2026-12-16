@@ -129,10 +129,16 @@ export function App() {
     };
   }, [applyTheme, theme]);
 
-  const formulasCount = useLiveQuery(() => db.formulas.count(), []) ?? 0;
-  const totalAttempts = useLiveQuery(() => db.formulas.toArray().then(arr => arr.reduce((acc, f) => acc + (f.totalAttempts || 0), 0)), []) ?? 0;
-  const correctAttempts = useLiveQuery(() => db.formulas.toArray().then(arr => arr.reduce((acc, f) => acc + (f.correctAttempts || 0), 0)), []) ?? 0;
-  const formulas = useLiveQuery(() => db.formulas.toArray(), []) ?? [];
+  const rawFormulasCount = useLiveQuery(() => db.formulas.count(), []);
+  const rawTotalAttempts = useLiveQuery(() => db.formulas.toArray().then(arr => arr.reduce((acc, f) => acc + (f.totalAttempts || 0), 0)), []);
+  const rawCorrectAttempts = useLiveQuery(() => db.formulas.toArray().then(arr => arr.reduce((acc, f) => acc + (f.correctAttempts || 0), 0)), []);
+  const rawFormulas = useLiveQuery(() => db.formulas.toArray(), []);
+
+  const isDbLoading = rawFormulas === undefined;
+  const formulasCount = rawFormulasCount ?? 0;
+  const totalAttempts = rawTotalAttempts ?? 0;
+  const correctAttempts = rawCorrectAttempts ?? 0;
+  const formulas = rawFormulas ?? [];
   const selectedFormulas = formulas.filter(f => f.enabled);
 
   const toggleTheme = async () => {
@@ -245,8 +251,8 @@ export function App() {
           </button>
           <span className="font-semibold text-sm sm:text-base whitespace-nowrap truncate">Физика. Тренажёр</span>
         </div>
-        <div className="text-xs bg-white/15 px-2.5 py-1 rounded-full font-medium whitespace-nowrap shrink-0 ml-2">
-          База: {formulasCount} ф.
+        <div className="text-xs bg-white/15 px-2.5 py-1 rounded-full font-medium whitespace-nowrap shrink-0 ml-2 min-h-[22px] flex items-center justify-center">
+          {!isDbLoading && `База: ${formulasCount} ф.`}
         </div>
       </header>
 
@@ -257,6 +263,7 @@ export function App() {
             : 'min-h-0 flex-1 overflow-y-auto p-4 pb-6'
         }
       >
+        <div key={activeTab} className="w-full h-full animate-screen-enter">
         {activeTab === 'formulas' && (
           <CatalogView
             isEditMode={isCatalogEditMode}
@@ -269,14 +276,18 @@ export function App() {
         )}
 
         {activeTab === 'train' && (
-          <TrainingView
-            formulas={selectedFormulas}
-            allFormulas={formulas}
-            onGoToCatalog={() => handleTabChange('formulas')}
-            masteryTarget={masteryTarget}
-            repeatInterval={repeatInterval}
-            mode={trainingMode}
-          />
+          isDbLoading ? (
+            <div className="w-full h-full" />
+          ) : (
+            <TrainingView
+              formulas={selectedFormulas}
+              allFormulas={formulas}
+              onGoToCatalog={() => handleTabChange('formulas')}
+              masteryTarget={masteryTarget}
+              repeatInterval={repeatInterval}
+              mode={trainingMode}
+            />
+          )
         )}
 
         {activeTab === 'stats' && (
@@ -392,11 +403,12 @@ export function App() {
             </div>
           </div>
         )}
+        </div>
       </main>
 
       {pendingModeSwitch !== null && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm animate-modal-backdrop flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 animate-modal-panel">
             <h3 className="text-lg font-bold text-[#102A2E] dark:text-[#E6F4F5] text-center">Перезапустить тренировку?</h3>
             <p className="text-sm text-[#4F6F75] dark:text-[#8FB3B8] text-center">
               Смена режима сбросит текущую тренировку и начнёт её заново. Продолжить?
@@ -428,8 +440,8 @@ export function App() {
       {formulaEditor && <FormulaEditor formula={formulaEditor.formula} defaultFolderId={formulaEditor.folderId} onCancel={() => setFormulaEditor(null)} onSaved={() => setFormulaEditor(null)} />}
 
       {pendingLeaveTab !== null && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm animate-modal-backdrop flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 animate-modal-panel">
             <h3 className="text-lg font-bold text-[#102A2E] dark:text-[#E6F4F5] text-center">Выйти из тренировки?</h3>
             <p className="text-sm text-[#4F6F75] dark:text-[#8FB3B8] text-center">
               Текущая тренировка будет завершена и сброшена. Сохранить набранный прогресс в статистику перед выходом?
@@ -489,8 +501,8 @@ export function App() {
         const total = synced?.formulaIds?.length || 0;
         const done = synced?.masteryMap ? Object.values(synced.masteryMap).filter(val => val >= masteryTarget).length : 0;
         return (
-          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm animate-modal-backdrop flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 animate-modal-panel">
               <h3 className="text-lg font-bold text-[#102A2E] dark:text-[#E6F4F5] text-center">Продолжить тренировку?</h3>
               <p className="text-sm text-[#4F6F75] dark:text-[#8FB3B8] text-center">
                 У вас есть сохранённый прогресс ({done} / {total}). Продолжить с места остановки или начать заново?

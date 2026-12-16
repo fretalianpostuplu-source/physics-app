@@ -197,20 +197,15 @@ function tokenizeTerm(nodes: MathNode[]): TermUnit[] {
       continue;
     }
 
-    // Функция с коротким аргументом (sin α, cos φ, ln x) — единая плитка
+    // Функция (например sin(2α), cos(α)) — единая плитка вместе с аргументом и возможной степенью
     if (n.type === 'func') {
-      if (isSingleAtom(n.arg) && (!n.base || n.base.length === 0 || isSingleAtom(n.base))) {
-        const atom: MathNode[] = [n];
-        i++;
-        while (nodes[i]?.type === 'sup') {
-          atom.push(nodes[i]);
-          i++;
-        }
-        units.push({ kind: 'atom', nodes: atom });
-      } else {
-        units.push({ kind: 'structural', node: n });
+      const atom: MathNode[] = [n];
+      i++;
+      while (nodes[i]?.type === 'sup') {
+        atom.push(nodes[i]);
         i++;
       }
+      units.push({ kind: 'atom', nodes: atom });
       continue;
     }
 
@@ -465,18 +460,28 @@ function generateTrapTiles(answerTiles: TokenTile[]): MathNode[][] {
       traps.push([...nodes, { type: 'sup', body: [{ type: 'char', value: '2' }] }]);
     }
 
-    // Ловушка для тригонометрии: sin ↔ cos, tg ↔ ctg
-    if (nodes.length === 1 && nodes[0].type === 'func') {
-      const fn = nodes[0];
-      const swapMap: Partial<Record<FuncNode['name'], FuncNode['name']>> = {
-        sin: 'cos',
-        cos: 'sin',
-        tg: 'ctg',
-        ctg: 'tg',
-      };
-      const swapped = swapMap[fn.name];
-      if (swapped) {
-        traps.push([{ ...fn, name: swapped }]);
+    // Ловушка для тригонометрии / функций: sin ↔ cos, tg ↔ ctg, ln ↔ log и замена аргумента
+    for (const node of nodes) {
+      if (node.type === 'func') {
+        const fn = node;
+        const swapMap: Partial<Record<FuncNode['name'], FuncNode['name']>> = {
+          sin: 'cos',
+          cos: 'sin',
+          tg: 'ctg',
+          ctg: 'tg',
+          ln: 'log',
+          log: 'ln',
+        };
+        const swappedName = swapMap[fn.name];
+        if (swappedName) {
+          traps.push(nodes.map((n) => (n === fn ? { ...fn, name: swappedName } : n)));
+        }
+        if (fn.arg.length > 0) {
+          const simpleArg = fn.arg.filter((n) => !(n.type === 'char' && /^[0-9]+$/.test(n.value) && n.value !== '1'));
+          if (simpleArg.length > 0 && simpleArg.length < fn.arg.length) {
+            traps.push(nodes.map((n) => (n === fn ? { ...fn, arg: simpleArg } : n)));
+          }
+        }
       }
     }
   }
