@@ -40,23 +40,123 @@ export function StatsView({ formulas, folders, masteryTarget }: StatsViewProps) 
     }
   };
 
-  const folderMap = new Map<string, Formula[]>();
+  const childrenByParentId = new Map<string, Folder[]>();
+  const folderIds = new Set(folders.map(f => f.id));
+
+  const sortedFolders = [...folders].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  for (const f of sortedFolders) {
+    const parentId = f.parentId ?? '';
+    const list = childrenByParentId.get(parentId) || [];
+    list.push(f);
+    childrenByParentId.set(parentId, list);
+  }
+
+  const rootFolders = sortedFolders.filter(f => !f.parentId || !folderIds.has(f.parentId));
+
+  const formulasByFolderId = new Map<string, Formula[]>();
   const unassignedFormulas: Formula[] = [];
   for (const f of formulas) {
-    if (f.folderId && folders.some(fo => fo.id === f.folderId)) {
-      const list = folderMap.get(f.folderId) || [];
+    if (f.folderId && folderIds.has(f.folderId)) {
+      const list = formulasByFolderId.get(f.folderId) || [];
       list.push(f);
-      folderMap.set(f.folderId, list);
+      formulasByFolderId.set(f.folderId, list);
     } else {
       unassignedFormulas.push(f);
     }
   }
 
+  const getFolderStats = (folderId: string, visited: Set<string> = new Set()): { total: number; learned: number; percent: number } => {
+    if (visited.has(folderId)) {
+      return { total: 0, learned: 0, percent: 0 };
+    }
+    visited.add(folderId);
+
+    const direct = formulasByFolderId.get(folderId) || [];
+    let total = direct.length;
+    let learned = direct.filter(f => (f.masteryCount || 0) >= masteryTarget).length;
+
+    const children = childrenByParentId.get(folderId) || [];
+    for (const child of children) {
+      const childStats = getFolderStats(child.id, visited);
+      total += childStats.total;
+      learned += childStats.learned;
+    }
+
+    const percent = total > 0 ? Math.round((learned / total) * 100) : 0;
+    return { total, learned, percent };
+  };
+
+  const renderFolderNode = (folder: Folder, depth: number) => {
+    const stats = getFolderStats(folder.id);
+    const isExpanded = !!expandedFolderIds[folder.id];
+    const childFolders = childrenByParentId.get(folder.id) || [];
+    const directFormulas = formulasByFolderId.get(folder.id) || [];
+    const hasContent = childFolders.length > 0 || directFormulas.length > 0;
+
+    const isNested = depth > 0;
+
+    return (
+      <div 
+        key={folder.id} 
+        className={`bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 rounded-2xl shadow-sm space-y-3 ${
+          isNested ? 'bg-[#F4FAFA]/70 dark:bg-[#0E1A1C]/35 my-2' : ''
+        }`}
+      >
+        <div onClick={() => toggleFolder(folder.id)} className="flex items-center justify-between cursor-pointer select-none">
+          <div className="flex items-center space-x-2.5 min-w-0">
+            <FolderIcon className="w-5 h-5 text-[#0E7490] dark:text-[#14B8A6] shrink-0" />
+            <span className="font-semibold text-sm sm:text-base text-[#102A2E] dark:text-[#E6F4F5] truncate">{folder.name}</span>
+          </div>
+          <span className="text-xs font-medium text-[#4F6F75] dark:text-[#8FB3B8] shrink-0 ml-2">{stats.learned}/{stats.total}</span>
+        </div>
+        <div className="flex items-center gap-3">
+          <div onClick={() => toggleFolder(folder.id)} className="h-5 flex-1 rounded-full overflow-hidden relative bg-[#D8ECEE]/80 dark:bg-[#0E1A1C] cursor-pointer">
+            <div className="absolute top-0 left-0 bottom-0 bg-[#0E7490]/30 dark:bg-[#14B8A6]/35 transition-all duration-500" style={{ width: `${stats.percent}%` }} />
+            <div className="absolute inset-0 flex items-center justify-center text-[11px] font-semibold text-[#102A2E] dark:text-[#E6F4F5]">{stats.percent}%</div>
+          </div>
+          <button onClick={() => toggleFolder(folder.id)} aria-label="Раскрыть" className="p-1 rounded-lg text-[#4F6F75] hover:text-[#0E7490] dark:hover:text-[#14B8A6] shrink-0">
+            <ChevronDown className={`w-5 h-5 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} />
+          </button>
+        </div>
+        {isExpanded && (
+          <div className="border-t border-[#D8ECEE] dark:border-[#243D42] mt-3 pt-2.5 space-y-2">
+            {!hasContent ? (
+              <div className="text-xs text-[#4F6F75] dark:text-[#8FB3B8] text-center py-2">Раздел пуст</div>
+            ) : (
+              <>
+                {childFolders.map(child => renderFolderNode(child, depth + 1))}
+                {directFormulas.map(f => {
+                  const m = f.masteryCount || 0;
+                  const isL = m >= masteryTarget;
+                  const att = f.totalAttempts || 0;
+                  const cor = f.correctAttempts || 0;
+                  return (
+                    <div key={f.id} className="flex items-center justify-between gap-2 text-xs bg-[#EDF6F7]/60 dark:bg-[#0E1A1C]/40 border border-[#D8ECEE]/70 dark:border-[#243D42]/60 px-3 py-2 rounded-xl">
+                      <span className="font-medium text-[#102A2E] dark:text-[#E6F4F5] truncate min-w-0 pr-2">{f.title}</span>
+                      <div className="flex items-center space-x-2 shrink-0">
+                        {att > 0 ? <span className="text-[#4F6F75] dark:text-[#8FB3B8]">{cor}/{att}</span> : <span className="text-[#4F6F75] dark:text-[#8FB3B8]">—</span>}
+                        {isL ? (
+                          <span className="inline-flex items-center gap-1 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-md font-semibold"><CheckCircle2 className="w-3.5 h-3.5" />Выучено</span>
+                        ) : (
+                          <span className="bg-[#0E7490]/15 dark:bg-[#14B8A6]/15 text-[#0E7490] dark:text-[#14B8A6] px-2 py-0.5 rounded-md font-semibold">{m}/{masteryTarget}</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const hasAttemptsOrLearned = totalAnswers > 0 || learnedCount > 0;
 
   return (
     <div className="w-full h-full overflow-y-auto px-4 pt-3 pb-6 space-y-3">
-      <h2 className="text-xl font-bold text-[#102A2E] dark:text-[#E6F4F5]">Статистика</h2>
+      <h2 className="text-xl font-bold text-[#102A2E] dark:text-[#E6F4F5] text-center">Статистика</h2>
 
       <div className="bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-5 rounded-2xl space-y-5 shadow-sm">
         <div className="flex flex-col items-center justify-center pt-2">
@@ -72,64 +172,10 @@ export function StatsView({ formulas, folders, masteryTarget }: StatsViewProps) 
           </div>
         </div>
 
-      <div className="space-y-3">
-        <h3 className="text-xs uppercase tracking-wider text-[#4F6F75] dark:text-[#8FB3B8] font-semibold px-1">Разделы каталога</h3>
-        {folders.map(folder => {
-          const list = folderMap.get(folder.id) || [];
-          const total = list.length;
-          const learned = list.filter(f => (f.masteryCount || 0) >= masteryTarget).length;
-          const percent = total > 0 ? Math.round((learned / total) * 100) : 0;
-          const isExpanded = !!expandedFolderIds[folder.id];
-
-          return (
-            <div key={folder.id} className="bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 rounded-2xl shadow-sm space-y-3">
-              <div onClick={() => toggleFolder(folder.id)} className="flex items-center justify-between cursor-pointer select-none">
-                <div className="flex items-center space-x-2.5 min-w-0">
-                  <FolderIcon className="w-5 h-5 text-[#0E7490] dark:text-[#14B8A6] shrink-0" />
-                  <span className="font-semibold text-sm sm:text-base text-[#102A2E] dark:text-[#E6F4F5] truncate">{folder.name}</span>
-                </div>
-                <span className="text-xs font-medium text-[#4F6F75] dark:text-[#8FB3B8] shrink-0 ml-2">{learned}/{total}</span>
-              </div>
-              <div className="flex items-center gap-3">
-                <div onClick={() => toggleFolder(folder.id)} className="h-5 flex-1 rounded-full overflow-hidden relative bg-[#D8ECEE]/80 dark:bg-[#0E1A1C] cursor-pointer">
-                  <div className="absolute top-0 left-0 bottom-0 bg-[#0E7490]/30 dark:bg-[#14B8A6]/35 transition-all duration-500" style={{ width: `${percent}%` }} />
-                  <div className="absolute inset-0 flex items-center justify-center text-[11px] font-semibold text-[#102A2E] dark:text-[#E6F4F5]">{percent}%</div>
-                </div>
-                <button onClick={() => toggleFolder(folder.id)} aria-label="Раскрыть" className="p-1 rounded-lg text-[#4F6F75] hover:text-[#0E7490] dark:hover:text-[#14B8A6] shrink-0">
-                  <ChevronDown className={`w-5 h-5 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} />
-                </button>
-              </div>
-              {isExpanded && (
-                <div className="border-t border-[#D8ECEE] dark:border-[#243D42] mt-3 pt-2.5 space-y-1.5">
-                  {list.length === 0 ? (
-                    <div className="text-xs text-[#4F6F75] dark:text-[#8FB3B8] text-center py-2">В этом разделе нет формул</div>
-                  ) : (
-                    list.map(f => {
-                      const m = f.masteryCount || 0;
-                      const isL = m >= masteryTarget;
-                      const att = f.totalAttempts || 0;
-                      const cor = f.correctAttempts || 0;
-                      return (
-                        <div key={f.id} className="flex items-center justify-between gap-2 text-xs bg-[#EDF6F7]/60 dark:bg-[#0E1A1C]/40 border border-[#D8ECEE]/70 dark:border-[#243D42]/60 px-3 py-2 rounded-xl">
-                          <span className="font-medium text-[#102A2E] dark:text-[#E6F4F5] truncate min-w-0 pr-2">{f.title}</span>
-                          <div className="flex items-center space-x-2 shrink-0">
-                            {att > 0 ? <span className="text-[#4F6F75] dark:text-[#8FB3B8]">{cor}/{att}</span> : <span className="text-[#4F6F75] dark:text-[#8FB3B8]">—</span>}
-                            {isL ? (
-                              <span className="inline-flex items-center gap-1 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-md font-semibold"><CheckCircle2 className="w-3.5 h-3.5" />Выучено</span>
-                            ) : (
-                              <span className="bg-[#0E7490]/15 dark:bg-[#14B8A6]/15 text-[#0E7490] dark:text-[#14B8A6] px-2 py-0.5 rounded-md font-semibold">{m}/{masteryTarget}</span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+        <div className="space-y-3">
+          <h3 className="text-xs uppercase tracking-wider text-[#4F6F75] dark:text-[#8FB3B8] font-semibold px-1">Разделы каталога</h3>
+          {rootFolders.map(folder => renderFolderNode(folder, 0))}
+        </div>
 
 
         <div className="space-y-2.5 pt-1 border-t border-[#D8ECEE] dark:border-[#243D42]">
