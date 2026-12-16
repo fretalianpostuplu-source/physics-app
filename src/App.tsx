@@ -4,6 +4,7 @@ import { db, initializeDatabase } from './db/database';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { CatalogView } from './components/CatalogView';
 import { TrainingView } from './components/TrainingView';
+import { StatsView } from './components/StatsView';
 import { FormulaEditor } from './components/FormulaEditor';
 import { Formula } from './types/models';
 import { loadActiveSession, saveActiveSession, commitSessionStatsOnly, syncSessionWithFormulas, type TrainingMode } from './utils/trainingSession';
@@ -131,14 +132,11 @@ export function App() {
   }, [applyTheme, theme]);
 
   const rawFormulasCount = useLiveQuery(() => db.formulas.count(), []);
-  const rawTotalAttempts = useLiveQuery(() => db.formulas.toArray().then(arr => arr.reduce((acc, f) => acc + (f.totalAttempts || 0), 0)), []);
-  const rawCorrectAttempts = useLiveQuery(() => db.formulas.toArray().then(arr => arr.reduce((acc, f) => acc + (f.correctAttempts || 0), 0)), []);
   const rawFormulas = useLiveQuery(() => db.formulas.toArray(), []);
+  const folders = useLiveQuery(() => db.folders.orderBy('order').toArray(), []) ?? [];
 
   const isDbLoading = rawFormulas === undefined;
   const formulasCount = rawFormulasCount ?? 0;
-  const totalAttempts = rawTotalAttempts ?? 0;
-  const correctAttempts = rawCorrectAttempts ?? 0;
   const formulas = rawFormulas ?? [];
   const selectedFormulas = formulas.filter(f => f.enabled);
 
@@ -310,12 +308,7 @@ export function App() {
         )}
 
         {activeTab === 'stats' && (
-          <div className="space-y-4">
-            <h2 className="text-xl font-bold">Статистика</h2>
-            <div className="bg-white dark:bg-[#162629] p-6 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42]">
-              <p className="text-sm text-[#4F6F75] dark:text-[#8FB3B8]">Всего ответов: {totalAttempts} (Правильных: {correctAttempts})</p>
-            </div>
-          </div>
+          <StatsView formulas={formulas} folders={folders} masteryTarget={masteryTarget} />
         )}
 
         {activeTab === 'settings' && (
