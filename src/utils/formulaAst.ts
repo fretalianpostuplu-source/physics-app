@@ -317,27 +317,71 @@ export function getSlot(root: Slot, path: string[]): Slot {
 }
 
 export function insertAt(root: Slot, cursor: Cursor, node: MathNode): Cursor {
-  const slot = getSlot(root, cursor.path), at = cursor.index;
+  let currPath = [...cursor.path];
+  let currIndex = cursor.index;
+
+  // Умный автовыход из индекса/степени
+  while (currPath.length > 0) {
+    const last = currPath[currPath.length - 1];
+    const [parentRaw, key] = last.split(':');
+    if (parentRaw === undefined) break;
+    const parentPath = currPath.slice(0, -1);
+    const parent = getSlot(root, parentPath)[Number(parentRaw)];
+    if (!parent) break;
+
+    // 1. Если вставляется =
+    if (node.type === 'char' && node.value === '=') {
+      if ((parent.type === 'sub' || parent.type === 'sup') && key === 'body') {
+        currPath = parentPath;
+        currIndex = Number(parentRaw) + 1;
+        continue;
+      }
+    }
+
+    // 2. Если вставляется знак умножения
+    if (node.type === 'char' && (node.value === '·' || node.value === '*' || node.value === '×')) {
+      const slot = getSlot(root, currPath);
+      if (parent.type === 'sub' && key === 'body' && slot.length > 0) {
+        currPath = parentPath;
+        currIndex = Number(parentRaw) + 1;
+        continue;
+      }
+    }
+
+    // 3. Если вставляется степень (sup)
+    if (node.type === 'sup') {
+      const slot = getSlot(root, currPath);
+      if (parent.type === 'sub' && key === 'body' && currIndex === slot.length && slot.length > 0) {
+        currPath = parentPath;
+        currIndex = Number(parentRaw) + 1;
+        continue;
+      }
+    }
+
+    break;
+  }
+
+  const slot = getSlot(root, currPath), at = currIndex;
   if (node.type === 'sup' && at > 0 && slot[at - 1].type === 'sup') {
     const prevSup = slot[at - 1] as SupNode;
     prevSup.body.push(node);
     const nestedIdx = prevSup.body.length - 1;
-    return { path: [...cursor.path, `${at - 1}:body`, `${nestedIdx}:body`], index: node.body.length };
+    return { path: [...currPath, `${at - 1}:body`, `${nestedIdx}:body`], index: node.body.length };
   }
   slot.splice(at, 0, node);
-  if (node.type === 'frac') return { path: [...cursor.path, `${at}:num`], index: 0 };
-  if (node.type === 'func') return node.base !== undefined && !node.base.length ? { path: [...cursor.path, `${at}:base`], index: 0 } : { path: [...cursor.path, `${at}:arg`], index: 0 };
-  if (node.type === 'sqrt') return node.index !== undefined && !node.index.length ? { path: [...cursor.path, `${at}:index`], index: 0 } : { path: [...cursor.path, `${at}:body`], index: 0 };
+  if (node.type === 'frac') return { path: [...currPath, `${at}:num`], index: 0 };
+  if (node.type === 'func') return node.base !== undefined && !node.base.length ? { path: [...currPath, `${at}:base`], index: 0 } : { path: [...currPath, `${at}:arg`], index: 0 };
+  if (node.type === 'sqrt') return node.index !== undefined && !node.index.length ? { path: [...currPath, `${at}:index`], index: 0 } : { path: [...currPath, `${at}:body`], index: 0 };
   if (node.type === 'diff') {
     const hasVar = node.variable !== undefined && node.variable.length > 0;
-    return hasVar ? { path: [...cursor.path, `${at}:target`], index: 0 } : { path: [...cursor.path, `${at}:variable`], index: 0 };
+    return hasVar ? { path: [...currPath, `${at}:target`], index: 0 } : { path: [...currPath, `${at}:variable`], index: 0 };
   }
-  if (node.type === 'integral') return { path: [...cursor.path, `${at}:target`], index: 0 };
-  if (node.type === 'sum') return { path: [...cursor.path, `${at}:fromVar`], index: 0 };
-  if (node.type === 'limit') return { path: [...cursor.path, `${at}:variable`], index: 0 };
-  if (node.type === 'sup' && node.body.length > 0) return { ...cursor, index: at + 1 };
-  if (node.type === 'sup' || node.type === 'sub' || node.type === 'vec' || node.type === 'abs' || node.type === 'paren') return { path: [...cursor.path, `${at}:body`], index: 0 };
-  return { ...cursor, index: at + 1 };
+  if (node.type === 'integral') return { path: [...currPath, `${at}:target`], index: 0 };
+  if (node.type === 'sum') return { path: [...currPath, `${at}:fromVar`], index: 0 };
+  if (node.type === 'limit') return { path: [...currPath, `${at}:variable`], index: 0 };
+  if (node.type === 'sup' && node.body.length > 0) return { path: currPath, index: at + 1 };
+  if (node.type === 'sup' || node.type === 'sub' || node.type === 'vec' || node.type === 'abs' || node.type === 'paren') return { path: [...currPath, `${at}:body`], index: 0 };
+  return { path: currPath, index: at + 1 };
 }
 
 function getCalculusSlotOrder(node: MathNode): string[] | null {

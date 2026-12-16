@@ -138,7 +138,7 @@ function renderNode(node: MathNode): React.ReactNode {
 
       const renderSub = () =>
         node.sub ? (
-          <span className="self-end ml-[0.05em] text-[0.68em] leading-none not-italic font-sans font-normal">
+          <span className="self-end ml-[0.05em] text-[0.68em] leading-none not-italic font-sans font-normal relative top-[0.18em]">
             {node.sub.map(n => renderNode(n))}
           </span>
         ) : null;

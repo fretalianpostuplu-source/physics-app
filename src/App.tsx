@@ -6,7 +6,7 @@ import { CatalogView } from './components/CatalogView';
 import { TrainingView } from './components/TrainingView';
 import { FormulaEditor } from './components/FormulaEditor';
 import { Formula } from './types/models';
-import { loadActiveSession, saveActiveSession, commitSessionStatsOnly } from './utils/trainingSession';
+import { loadActiveSession, saveActiveSession, commitSessionStatsOnly, syncSessionWithFormulas } from './utils/trainingSession';
 
 function readClampedInt(key: string, fallback: number, min: number, max: number): number {
   try {
@@ -167,15 +167,8 @@ export function App() {
     if (tab === 'train') {
       const s = loadActiveSession();
       if (s?.hasProgress && s.paused) {
-        const currentIdsSet = new Set(selectedFormulas.map(f => f.id));
-        const sessionIdsSet = new Set(s.formulaIds);
-        const same = currentIdsSet.size === sessionIdsSet.size && [...currentIdsSet].every(id => sessionIdsSet.has(id));
-        if (same) {
-          setShowResumeModal(true);
-          return;
-        } else {
-          saveActiveSession(null);
-        }
+        setShowResumeModal(true);
+        return;
       }
       handleEditModeChange(false);
       setNewFolderSignal(0);
@@ -401,8 +394,9 @@ export function App() {
 
       {showResumeModal && (() => {
         const s = loadActiveSession();
-        const total = s?.formulaIds?.length || 0;
-        const done = s?.masteryMap ? Object.values(s.masteryMap).filter(val => val >= masteryTarget).length : 0;
+        const synced = s ? syncSessionWithFormulas(s, selectedFormulas.map(f => f.id)) : null;
+        const total = synced?.formulaIds?.length || 0;
+        const done = synced?.masteryMap ? Object.values(synced.masteryMap).filter(val => val >= masteryTarget).length : 0;
         return (
           <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
@@ -414,8 +408,8 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    if (s) {
-                      saveActiveSession({ ...s, paused: false });
+                    if (synced) {
+                      saveActiveSession({ ...synced, paused: false });
                     }
                     setShowResumeModal(false);
                     handleEditModeChange(false);

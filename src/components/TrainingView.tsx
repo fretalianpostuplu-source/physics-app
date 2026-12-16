@@ -14,6 +14,7 @@ import {
   saveActiveSession,
   loadActiveSession,
   finishTrainingSession,
+  syncSessionWithFormulas,
 } from '../utils/trainingSession';
 import { MathRenderer, UnitRenderer } from './MathRenderer';
 
@@ -172,11 +173,8 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     const saved = loadActiveSession();
 
     let loadedSession: ActiveTrainingSession | null = null;
-    if (saved && saved.formulaIds && saved.formulaIds.length > 0) {
-      const savedSortedStr = [...saved.formulaIds].sort().join(',');
-      if (savedSortedStr === formulaIdsSortedStr) {
-        loadedSession = saved;
-      }
+    if (saved) {
+      loadedSession = syncSessionWithFormulas(saved, formulaIds);
     }
 
     if (loadedSession) {
@@ -186,6 +184,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       hasProgressRef.current = loadedSession.hasProgress || false;
       setCurrentId(loadedSession.currentId ?? loadedSession.queue[0] ?? null);
       setDeckSize(loadedSession.queue.length);
+      saveActiveSession(loadedSession);
     } else {
       const initialMastery = buildMasteryRecord(formulas);
       const initialQueue = formulas.map((f) => f.id);

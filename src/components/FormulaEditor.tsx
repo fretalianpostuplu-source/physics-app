@@ -319,9 +319,17 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
         />
       ) : null;
 
+    const isActive = activePath(path);
+    const slotHighlightClass =
+      isActive && path.length > 0
+        ? 'rounded px-0.5 bg-[#0E7490]/15 ring-1 ring-[#0E7490]/50 dark:bg-[#14B8A6]/20 dark:ring-[#2DD4BF]/50'
+        : isActive
+        ? 'rounded bg-[#0E7490]/5 dark:bg-[#14B8A6]/10'
+        : '';
+
     return (
       <span
-        className={`inline-flex items-center min-h-[1em] leading-none ${activePath(path) ? 'rounded bg-[#0E7490]/5 dark:bg-[#14B8A6]/10' : ''}`}
+        className={`inline-flex items-center min-h-[1em] leading-none ${slotHighlightClass}`}
         onClick={(e) => {
           if (e.target === e.currentTarget) setCursor({ path, index: slot.length });
         }}
@@ -509,7 +517,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                     e.stopPropagation();
                     setCursor({ path: basePath, index: n.body.length });
                   }}
-                  className="self-end ml-[0.05em] text-[0.68em] leading-none inline-flex items-center"
+                  className="self-end ml-[0.05em] text-[0.68em] leading-none inline-flex items-center relative top-[0.2em]"
                 >
                   {child(n.body, basePath, true)}
                 </span>

@@ -40,6 +40,54 @@ export function loadActiveSession(): ActiveTrainingSession | null {
   }
 }
 
+export function syncSessionWithFormulas(
+  session: ActiveTrainingSession,
+  selectedIds: string[]
+): ActiveTrainingSession {
+  const selectedSet = new Set(selectedIds);
+
+  const masteryMap: Record<string, number> = {};
+  for (const [id, val] of Object.entries(session.masteryMap || {})) {
+    if (selectedSet.has(id)) {
+      masteryMap[id] = val;
+    }
+  }
+
+  const pendingStats: Record<string, SessionFormulaStats> = {};
+  for (const [id, stats] of Object.entries(session.pendingStats || {})) {
+    if (selectedSet.has(id)) {
+      pendingStats[id] = stats;
+    }
+  }
+
+  const existingQueue = (session.queue || []).filter((id) => selectedSet.has(id));
+  const queueSet = new Set(existingQueue);
+
+  for (const id of selectedIds) {
+    if (!queueSet.has(id)) {
+      existingQueue.push(id);
+      queueSet.add(id);
+      if (masteryMap[id] === undefined) {
+        masteryMap[id] = 0;
+      }
+    }
+  }
+
+  const currentId =
+    session.currentId && existingQueue.includes(session.currentId)
+      ? session.currentId
+      : existingQueue[0] ?? null;
+
+  return {
+    ...session,
+    formulaIds: selectedIds,
+    queue: existingQueue,
+    currentId,
+    masteryMap,
+    pendingStats,
+  };
+}
+
 export async function commitSessionStatsOnly(session: ActiveTrainingSession): Promise<void> {
   try {
     await db.transaction('rw', db.formulas, async () => {
