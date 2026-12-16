@@ -1,9 +1,18 @@
+import type { FormulaPuzzle } from './formulaSlots';
+
 export type SessionFormulaStats = {
   total: number;
   correct: number;
 };
 
 export type TrainingMode = 'assemble' | 'identify';
+
+export interface TrainingDraft {
+  formulaId: string;
+  rhsJson: string;
+  puzzle: FormulaPuzzle;
+  placed: Record<string, string>;
+}
 
 export type ActiveTrainingSession = {
   formulaIds: string[];
@@ -14,6 +23,8 @@ export type ActiveTrainingSession = {
   hasProgress: boolean;
   paused?: boolean;
   mode?: TrainingMode;
+  draft?: TrainingDraft;
+  skippedIds?: string[];
 };
 
 import { db } from '../db/database';
@@ -63,10 +74,16 @@ export function syncSessionWithFormulas(
     }
   }
 
-  const existingQueue = (session.queue || []).filter((id) => selectedSet.has(id));
+  const skippedIds = (session.skippedIds || []).filter((id) => selectedSet.has(id));
+  const skippedSet = new Set(skippedIds);
+
+  const existingQueue = (session.queue || []).filter(
+    (id) => selectedSet.has(id) && !skippedSet.has(id)
+  );
   const queueSet = new Set(existingQueue);
 
   for (const id of selectedIds) {
+    if (!selectedSet.has(id) || skippedSet.has(id)) continue;
     if (!queueSet.has(id)) {
       existingQueue.push(id);
       queueSet.add(id);
@@ -81,6 +98,11 @@ export function syncSessionWithFormulas(
       ? session.currentId
       : existingQueue[0] ?? null;
 
+  const draft =
+    session.draft && session.draft.formulaId === currentId
+      ? session.draft
+      : undefined;
+
   return {
     ...session,
     formulaIds: selectedIds,
@@ -89,6 +111,8 @@ export function syncSessionWithFormulas(
     masteryMap,
     pendingStats,
     mode: session.mode,
+    skippedIds,
+    draft,
   };
 }
 

@@ -198,6 +198,19 @@ export function App() {
     if (tab === activeTab) return;
     if (tab === 'train') {
       const s = loadActiveSession();
+      if (s) {
+        const synced = syncSessionWithFormulas(
+          s,
+          formulas.filter((f) => f.enabled).map((f) => f.id)
+        );
+        if (synced.queue.length === 0) {
+          saveActiveSession(null);
+          handleEditModeChange(false);
+          setNewFolderSignal(0);
+          setActiveTab(tab);
+          return;
+        }
+      }
       if (s?.mode && s.mode !== trainingMode) {
         saveActiveSession(null);
         handleEditModeChange(false);
@@ -498,8 +511,10 @@ export function App() {
       {showResumeModal && (() => {
         const s = loadActiveSession();
         const synced = s ? syncSessionWithFormulas(s, selectedFormulas.map(f => f.id)) : null;
-        const total = synced?.formulaIds?.length || 0;
-        const done = synced?.masteryMap ? Object.values(synced.masteryMap).filter(val => val >= masteryTarget).length : 0;
+        const skippedSet = new Set(synced?.skippedIds ?? []);
+        const activeIds = (synced?.formulaIds ?? []).filter(id => !skippedSet.has(id));
+        const total = activeIds.length;
+        const done = synced?.masteryMap ? activeIds.filter(id => (synced.masteryMap[id] || 0) >= masteryTarget).length : 0;
         return (
           <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm animate-modal-backdrop flex items-center justify-center p-4">
             <div className="bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 animate-modal-panel">
