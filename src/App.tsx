@@ -6,7 +6,7 @@ import { CatalogView } from './components/CatalogView';
 import { TrainingView } from './components/TrainingView';
 import { FormulaEditor } from './components/FormulaEditor';
 import { Formula } from './types/models';
-import { loadActiveSession, saveActiveSession, commitSessionStatsOnly, syncSessionWithFormulas } from './utils/trainingSession';
+import { loadActiveSession, saveActiveSession, commitSessionStatsOnly, syncSessionWithFormulas, type TrainingMode } from './utils/trainingSession';
 
 function readClampedInt(key: string, fallback: number, min: number, max: number): number {
   try {
@@ -42,6 +42,14 @@ export function App() {
   const [repeatInterval, setRepeatInterval] = useState<number>(() =>
     readClampedInt('physics-app-repeat-interval', 3, 1, 10)
   );
+  const [trainingMode, setTrainingMode] = useState<TrainingMode>(() => {
+    try {
+      const saved = localStorage.getItem('physics-app-training-mode');
+      if (saved === 'assemble' || saved === 'identify') return saved;
+    } catch {}
+    return 'assemble';
+  });
+  const [pendingModeSwitch, setPendingModeSwitch] = useState<TrainingMode | null>(null);
 
   const [isCatalogEditMode, setIsCatalogEditMode] = useState(false);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
@@ -137,6 +145,24 @@ export function App() {
     await db.settings.update('main', { theme: nextTheme });
   };
 
+  const applyTrainingMode = (nextMode: TrainingMode) => {
+    try {
+      localStorage.setItem('physics-app-training-mode', nextMode);
+    } catch {}
+    setTrainingMode(nextMode);
+  };
+
+  const handleToggleIdentifyMode = () => {
+    const nextMode: TrainingMode = trainingMode === 'identify' ? 'assemble' : 'identify';
+    const s = loadActiveSession();
+    if (s?.hasProgress) {
+      setPendingModeSwitch(nextMode);
+    } else {
+      saveActiveSession(null);
+      applyTrainingMode(nextMode);
+    }
+  };
+
   const updateMasteryTarget = (delta: number) => {
     setMasteryTarget(prev => {
       const next = Math.min(5, Math.max(1, prev + delta));
@@ -166,6 +192,13 @@ export function App() {
     if (tab === activeTab) return;
     if (tab === 'train') {
       const s = loadActiveSession();
+      if (s?.mode && s.mode !== trainingMode) {
+        saveActiveSession(null);
+        handleEditModeChange(false);
+        setNewFolderSignal(0);
+        setActiveTab(tab);
+        return;
+      }
       if (s?.hasProgress && s.paused) {
         setShowResumeModal(true);
         return;
@@ -242,6 +275,7 @@ export function App() {
             onGoToCatalog={() => handleTabChange('formulas')}
             masteryTarget={masteryTarget}
             repeatInterval={repeatInterval}
+            mode={trainingMode}
           />
         )}
 
@@ -302,6 +336,32 @@ export function App() {
 
               <div className="border-t border-[#D8ECEE] dark:border-[#243D42] pt-4 flex items-center justify-between gap-3">
                 <div className="min-w-0">
+                  <div className="font-medium text-sm">Режим «Узнать формулу»</div>
+                  <div className="text-xs text-[#4F6F75] dark:text-[#8FB3B8]">
+                    Показана формула — нужно выбрать её название
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={trainingMode === 'identify'}
+                  onClick={handleToggleIdentifyMode}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                    trainingMode === 'identify'
+                      ? 'bg-[#0E7490] dark:bg-[#14B8A6]'
+                      : 'bg-[#CBD5E1] dark:bg-[#243D42]'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
+                      trainingMode === 'identify' ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="border-t border-[#D8ECEE] dark:border-[#243D42] pt-4 flex items-center justify-between gap-3">
+                <div className="min-w-0">
                   <div className="font-medium text-sm">Интервал повторения</div>
                   <div className="text-xs text-[#4F6F75] dark:text-[#8FB3B8]">
                     Через сколько других формул возвращать старую (1 — через одну, 2 — через две)
@@ -333,6 +393,37 @@ export function App() {
           </div>
         )}
       </main>
+
+      {pendingModeSwitch !== null && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
+            <h3 className="text-lg font-bold text-[#102A2E] dark:text-[#E6F4F5] text-center">Перезапустить тренировку?</h3>
+            <p className="text-sm text-[#4F6F75] dark:text-[#8FB3B8] text-center">
+              Смена режима сбросит текущую тренировку и начнёт её заново. Продолжить?
+            </p>
+            <div className="flex flex-col gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  saveActiveSession(null);
+                  applyTrainingMode(pendingModeSwitch);
+                  setPendingModeSwitch(null);
+                }}
+                className="w-full bg-[#0E7490] hover:bg-[#0891B2] text-white py-2.5 px-4 rounded-xl font-medium text-sm transition-colors shadow-md"
+              >
+                Перезапустить
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingModeSwitch(null)}
+                className="w-full py-2.5 rounded-xl border border-[#D8ECEE] dark:border-[#2C484E] text-[#4F6F75] dark:text-[#8FB3B8] text-sm font-medium transition-colors hover:bg-[#EDF6F7] dark:hover:bg-[#1B2E32]"
+              >
+                Отмена
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {formulaEditor && <FormulaEditor formula={formulaEditor.formula} defaultFolderId={formulaEditor.folderId} onCancel={() => setFormulaEditor(null)} onSaved={() => setFormulaEditor(null)} />}
 

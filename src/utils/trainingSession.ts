@@ -3,6 +3,8 @@ export type SessionFormulaStats = {
   correct: number;
 };
 
+export type TrainingMode = 'assemble' | 'identify';
+
 export type ActiveTrainingSession = {
   formulaIds: string[];
   queue: string[];
@@ -11,6 +13,7 @@ export type ActiveTrainingSession = {
   pendingStats: Record<string, SessionFormulaStats>;
   hasProgress: boolean;
   paused?: boolean;
+  mode?: TrainingMode;
 };
 
 import { db } from '../db/database';
@@ -85,6 +88,7 @@ export function syncSessionWithFormulas(
     currentId,
     masteryMap,
     pendingStats,
+    mode: session.mode,
   };
 }
 
@@ -129,3 +133,4 @@ export async function finishTrainingSession(session: ActiveTrainingSession): Pro
     throw e;
   }
 }
+

@@ -11,12 +11,14 @@ import {
 import {
   ActiveTrainingSession,
   SessionFormulaStats,
+  TrainingMode,
   saveActiveSession,
   loadActiveSession,
   finishTrainingSession,
   syncSessionWithFormulas,
 } from '../utils/trainingSession';
-import { MathRenderer, UnitRenderer } from './MathRenderer';
+import { buildIdentifyOptions, IdentifyOption } from '../utils/identifyOptions';
+import { MathRenderer } from './MathRenderer';
 
 interface TrainingViewProps {
   formulas: Formula[];
@@ -24,6 +26,7 @@ interface TrainingViewProps {
   onGoToCatalog: () => void;
   masteryTarget?: number;
   repeatInterval?: number;
+  mode?: TrainingMode;
 }
 
 interface DragState {
@@ -125,6 +128,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   onGoToCatalog,
   masteryTarget = 2,
   repeatInterval = 3,
+  mode = 'assemble',
 }) => {
   const tileBg =
     'bg-[#F2F9FA] border border-[#C5E2E6] text-[#102A2E] dark:bg-[#1B2E32] dark:border-[#2C484E] dark:text-[#E6F4F5]';
@@ -173,7 +177,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     const saved = loadActiveSession();
 
     let loadedSession: ActiveTrainingSession | null = null;
-    if (saved) {
+    if (saved && saved.mode === mode) {
       loadedSession = syncSessionWithFormulas(saved, formulaIds);
     }
 
@@ -203,6 +207,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         pendingStats: {},
         hasProgress: false,
         paused: false,
+        mode,
       });
     }
 
@@ -253,6 +258,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       pendingStats: pendingStatsRef.current,
       hasProgress: hasProgressRef.current,
       paused: false,
+      mode,
     });
   }, [masteryTarget, formulas, masteryMap, currentId]);
 
@@ -295,6 +301,8 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const [wrongSlotIds, setWrongSlotIds] = useState<SlotIdSet>(() => new Set());
   const [status, setStatus] = useState<CheckStatus>('idle');
   const [flipped, setFlipped] = useState(false);
+  const [identifyOptions, setIdentifyOptions] = useState<IdentifyOption[]>([]);
+  const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
 
   const dragRef = useRef<DragState | null>(null);
   const [dragging, setDragging] = useState<DragState | null>(null);
@@ -317,12 +325,16 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     }
     if (!currentId) {
       setPuzzle(null);
+      setIdentifyOptions([]);
+      setSelectedOptionId(null);
       return;
     }
     const f = formulaByIdRef.current.get(currentId);
     if (!f) return;
     const p = buildFormulaPuzzle(f, allFormulasRef.current, 12);
     setPuzzle(p);
+    setIdentifyOptions(buildIdentifyOptions(f, allFormulasRef.current, 4));
+    setSelectedOptionId(null);
     setPlaced({});
     setWrongSlotIds(new Set());
     setStatus('idle');
@@ -444,11 +456,17 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           if (nextF) {
             const p = buildFormulaPuzzle(nextF, allFormulasRef.current, 12);
             setPuzzle(p);
+            setIdentifyOptions(buildIdentifyOptions(nextF, allFormulasRef.current, 4));
+            setSelectedOptionId(null);
           } else {
             setPuzzle(null);
+            setIdentifyOptions([]);
+            setSelectedOptionId(null);
           }
         } else {
           setPuzzle(null);
+          setIdentifyOptions([]);
+          setSelectedOptionId(null);
         }
         setPlaced({});
         setWrongSlotIds(new Set());
@@ -469,6 +487,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           pendingStats: pendingStatsRef.current,
           hasProgress: hasProgressRef.current,
           paused: false,
+          mode,
         });
 
         if (nextQueue.length === 0) {
@@ -480,6 +499,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             pendingStats: pendingStatsRef.current,
             hasProgress: hasProgressRef.current,
             paused: false,
+            mode,
           };
           void finishTrainingSession(finalSession);
         }
@@ -528,6 +548,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         pendingStats: pendingStatsRef.current,
         hasProgress: hasProgressRef.current,
         paused: false,
+        mode,
       });
 
       const finishedId = currentId;
@@ -550,6 +571,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         pendingStats: pendingStatsRef.current,
         hasProgress: hasProgressRef.current,
         paused: false,
+        mode,
       });
     }
   }, [
@@ -589,8 +611,65 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       pendingStats: pendingStatsRef.current,
       hasProgress: hasProgressRef.current,
       paused: false,
+      mode,
     });
   }, [currentId, currentFormula, cardPhase, masteryMap, formulas]);
+  const handleIdentifySelect = useCallback(
+    (option: IdentifyOption) => {
+      if (status !== 'idle' || cardPhase !== 'idle' || !currentId || !currentFormula) return;
+      setSelectedOptionId(option.id);
+
+      hasProgressRef.current = true;
+      const existingStats = pendingStatsRef.current[currentId] || { total: 0, correct: 0 };
+      pendingStatsRef.current[currentId] = {
+        total: existingStats.total + 1,
+        correct: existingStats.correct + (option.isCorrect ? 1 : 0),
+      };
+
+      if (option.isCorrect) {
+        setStatus('correct');
+        const cur = masteryMap[currentId] ?? 0;
+        const nextMastery = Math.min(masteryTarget, cur + 1);
+        const updatedMasteryMap = { ...masteryMap, [currentId]: nextMastery };
+        setMasteryMap(updatedMasteryMap);
+
+        saveActiveSession({
+          formulaIds: formulas.map((f) => f.id),
+          queue: queueRef.current,
+          currentId,
+          masteryMap: updatedMasteryMap,
+          pendingStats: pendingStatsRef.current,
+          hasProgress: hasProgressRef.current,
+          paused: false,
+          mode,
+        });
+
+        const finishedId = currentId;
+        nextTimerRef.current = window.setTimeout(() => {
+          advanceQueueWithAnimation(finishedId, nextMastery >= masteryTarget, updatedMasteryMap);
+        }, 450);
+      } else {
+        setStatus('wrong');
+        setFlipped(false);
+        const cur = masteryMap[currentId] ?? 0;
+        const nextMastery = Math.max(0, cur - 1);
+        const updatedMasteryMap = { ...masteryMap, [currentId]: nextMastery };
+        setMasteryMap(updatedMasteryMap);
+
+        saveActiveSession({
+          formulaIds: formulas.map((f) => f.id),
+          queue: queueRef.current,
+          currentId,
+          masteryMap: updatedMasteryMap,
+          pendingStats: pendingStatsRef.current,
+          hasProgress: hasProgressRef.current,
+          paused: false,
+          mode,
+        });
+      }
+    },
+    [status, cardPhase, currentId, currentFormula, masteryMap, masteryTarget, formulas, mode, advanceQueueWithAnimation]
+  );
 
   const startDrag = useCallback(
     (e: React.PointerEvent, tile: TokenTile, fromSlotId: string | null) => {
@@ -1147,47 +1226,79 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                     transform: 'rotateY(0deg)',
                   }}
                 >
-                  <h3 className="text-center font-bold text-lg text-[#102A2E] dark:text-[#E6F4F5]">
-                    {currentFormula.title}
-                  </h3>
+                  {mode === 'assemble' ? (
+                    <>
+                      <h3 className="text-center font-bold text-lg text-[#102A2E] dark:text-[#E6F4F5]">
+                        {currentFormula.title}
+                      </h3>
 
-                  <div className="grid grid-cols-6 gap-2">
-                    {tileList.map((t) => {
-                      const isPlaced = Object.values(placed).some((pt) => pt.id === t.id);
-                      const isBeingDragged = dragging?.tile.id === t.id;
-                      if (isPlaced || isBeingDragged) {
-                        return (
-                          <div
-                            key={t.id}
-                            className="w-full aspect-square rounded-lg p-1 bg-transparent"
+                      <div className="grid grid-cols-6 gap-2">
+                        {tileList.map((t) => {
+                          const isPlaced = Object.values(placed).some((pt) => pt.id === t.id);
+                          const isBeingDragged = dragging?.tile.id === t.id;
+                          if (isPlaced || isBeingDragged) {
+                            return (
+                              <div
+                                key={t.id}
+                                className="w-full aspect-square rounded-lg p-1 bg-transparent"
+                              />
+                            );
+                          }
+
+                          return (
+                            <div
+                              key={t.id}
+                              className={`w-full aspect-square rounded-lg p-1 flex items-center justify-center overflow-hidden whitespace-nowrap font-serif select-none touch-none cursor-grab active:cursor-grabbing ${tileBg}`}
+                              onPointerDown={(e) => startDrag(e, t, null)}
+                            >
+                              <span className={getTileFontClass(t, false)}>
+                                {renderTileNodes(t.nodes)}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex-1 flex flex-wrap items-center justify-center gap-1.5 py-4 text-center">
+                        <div className="inline-flex items-center gap-1.5 font-serif text-[#102A2E] dark:text-[#E6F4F5]">
+                          <MathRenderer
+                            nodes={currentFormula.lhs}
+                            className="text-[24px] leading-none font-serif"
                           />
-                        );
-                      }
-
-                      return (
-                        <div
-                          key={t.id}
-                          className={`w-full aspect-square rounded-lg p-1 flex items-center justify-center overflow-hidden whitespace-nowrap font-serif select-none touch-none cursor-grab active:cursor-grabbing ${tileBg}`}
-                          onPointerDown={(e) => startDrag(e, t, null)}
-                        >
-                          <span className={getTileFontClass(t, false)}>
-                            {renderTileNodes(t.nodes)}
-                          </span>
+                          <span className="text-[24px] leading-none font-serif">=</span>
                         </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="flex-1 flex flex-wrap items-center justify-center gap-1.5 py-4 text-center">
-                    <div className="inline-flex items-center gap-1.5 font-serif text-[#102A2E] dark:text-[#E6F4F5]">
-                      <MathRenderer
-                        nodes={currentFormula.lhs}
-                        className="text-[24px] leading-none font-serif"
-                      />
-                      <span className="text-[24px] leading-none font-serif">=</span>
-                    </div>
-                    {renderSkeletonList(puzzle.skeleton)}
-                  </div>
+                        {renderSkeletonList(puzzle.skeleton)}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="rounded-2xl bg-[#EDF6F7] border border-transparent dark:bg-[#0E1A1C]/80 dark:border-[#243D42] px-4 py-5 flex items-center justify-center min-h-[108px]">
+                        <MathRenderer className="text-xl text-[#102A2E] dark:text-[#E6F4F5]" nodes={fullAnswerNodes}/>
+                      </div>
+                      <div className={`flex flex-col gap-2 ${status !== 'idle' ? 'pointer-events-none' : ''}`}>
+                        {identifyOptions.map((opt) => {
+                          let btnStyle = 'w-full px-3 py-2.5 rounded-xl border text-sm font-medium text-center transition-colors ';
+                          if (status === 'correct' && selectedOptionId === opt.id) {
+                            btnStyle += 'border-emerald-500 bg-emerald-500/15 text-[#102A2E] dark:text-[#E6F4F5]';
+                          } else if (status === 'wrong' && selectedOptionId === opt.id) {
+                            btnStyle += 'border-rose-500 bg-rose-500/15 text-[#102A2E] dark:text-[#E6F4F5]';
+                          } else {
+                            btnStyle += 'border-[#C5E2E6] bg-[#F2F9FA] text-[#102A2E] hover:border-[#0E7490] dark:border-[#2C484E] dark:bg-[#1B2E32] dark:text-[#E6F4F5] dark:hover:border-[#14B8A6]';
+                          }
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => handleIdentifySelect(opt)}
+                              className={btnStyle}
+                            >
+                              {opt.title}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
 
                   <div className="flex items-center justify-between gap-2 min-h-[20px]">
                     {status === 'wrong' ? (
@@ -1210,57 +1321,6 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                         );
                       })}
                     </div>
-                  </div>
-                </div>
-
-                {/* Обратная сторона */}
-                <div
-                  className={`[grid-area:1/1] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 flex flex-col cursor-pointer ${
-                    !flipped ? 'pointer-events-none' : ''
-                  }`}
-                  style={{
-                    backfaceVisibility: 'hidden',
-                    WebkitBackfaceVisibility: 'hidden',
-                    transform: 'rotateY(180deg)',
-                  }}
-                >
-                  <h3 className="text-center font-bold text-lg mb-3 text-[#102A2E] dark:text-[#E6F4F5]">
-                    Правильный ответ
-                  </h3>
-                  <div className="flex items-center justify-center py-3">
-                    <MathRenderer
-                      nodes={fullAnswerNodes}
-                      className="text-xl text-[#102A2E] dark:text-[#E6F4F5]"
-                    />
-                  </div>
-                  <div className="mt-2 max-h-44 overflow-y-auto touch-pan-y pr-1 space-y-1.5">
-                    {currentFormula.variables.map((variable) => (
-                      <div
-                        key={variable.tileKey}
-                        className="flex items-start justify-between gap-2 text-xs bg-[#EDF6F7]/60 dark:bg-[#0E1A1C]/30 border border-[#D8ECEE]/70 dark:border-[#243D42]/50 px-3 py-2 rounded-xl"
-                      >
-                        <div className="flex min-w-0 items-baseline space-x-2 leading-snug">
-                          <MathRenderer
-                            nodes={[variable.node]}
-                            className="text-sm leading-snug text-slate-900 dark:text-slate-100"
-                          />
-                          <span className="min-w-0 text-slate-900 dark:text-slate-100 leading-snug">
-                            — {variable.description}
-                          </span>
-                        </div>
-                        {variable.unit && (
-                          <UnitRenderer
-                            unit={variable.unit}
-                            className="self-center shrink-0 bg-white dark:bg-[#1B2B2E] px-1.5 py-0.5 rounded text-slate-900 dark:text-slate-100 border border-[#D8ECEE] dark:border-[#243D42]"
-                          />
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="mt-auto pt-3 text-center">
-                    <p className="text-xs text-[#4F6F75] dark:text-[#8FB3B8]">
-                      Нажмите на карточку, чтобы вернуться к своему ответу
-                    </p>
                   </div>
                 </div>
               </div>
