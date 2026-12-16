@@ -18,7 +18,7 @@ import {
   syncSessionWithFormulas,
 } from '../utils/trainingSession';
 import { buildIdentifyOptions, IdentifyOption } from '../utils/identifyOptions';
-import { MathRenderer } from './MathRenderer';
+import { MathRenderer, UnitRenderer } from './MathRenderer';
 
 interface TrainingViewProps {
   formulas: Formula[];
@@ -149,13 +149,87 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const allFormulasRef = useRef(allFormulas);
   allFormulasRef.current = allFormulas;
 
-  const [masteryMap, setMasteryMap] = useState<MasteryRecord>({});
-  const queueRef = useRef<string[]>([]);
-  const pendingStatsRef = useRef<Record<string, SessionFormulaStats>>({});
-  const hasProgressRef = useRef<boolean>(false);
+  const [masteryMap, setMasteryMap] = useState<MasteryRecord>(() => {
+    if (formulas.length === 0) return {};
+    const formulaIds = formulas.map((f) => f.id);
+    const saved = loadActiveSession();
+    let loadedSession: ActiveTrainingSession | null = null;
+    if (saved && saved.mode === mode) {
+      loadedSession = syncSessionWithFormulas(saved, formulaIds);
+    }
+    if (loadedSession) {
+      return loadedSession.masteryMap;
+    }
+    return buildMasteryRecord(formulas);
+  });
 
-  const [deckSize, setDeckSize] = useState<number>(0);
-  const [currentId, setCurrentId] = useState<string | null>(null);
+  const queueRef = useRef<string[]>(
+    (() => {
+      if (formulas.length === 0) return [];
+      const formulaIds = formulas.map((f) => f.id);
+      const saved = loadActiveSession();
+      let loadedSession: ActiveTrainingSession | null = null;
+      if (saved && saved.mode === mode) {
+        loadedSession = syncSessionWithFormulas(saved, formulaIds);
+      }
+      if (loadedSession) {
+        return loadedSession.queue;
+      }
+      return formulaIds;
+    })()
+  );
+
+  const pendingStatsRef = useRef<Record<string, SessionFormulaStats>>(
+    (() => {
+      const saved = loadActiveSession();
+      const formulaIds = formulas.map((f) => f.id);
+      let loadedSession: ActiveTrainingSession | null = null;
+      if (saved && saved.mode === mode) {
+        loadedSession = syncSessionWithFormulas(saved, formulaIds);
+      }
+      if (loadedSession) return loadedSession.pendingStats || {};
+      return {};
+    })()
+  );
+
+  const hasProgressRef = useRef<boolean>(
+    (() => {
+      const saved = loadActiveSession();
+      const formulaIds = formulas.map((f) => f.id);
+      let loadedSession: ActiveTrainingSession | null = null;
+      if (saved && saved.mode === mode) {
+        loadedSession = syncSessionWithFormulas(saved, formulaIds);
+      }
+      if (loadedSession) return loadedSession.hasProgress || false;
+      return false;
+    })()
+  );
+
+  const [deckSize, setDeckSize] = useState<number>(() => {
+    const formulaIds = formulas.map((f) => f.id);
+    const saved = loadActiveSession();
+    let loadedSession: ActiveTrainingSession | null = null;
+    if (saved && saved.mode === mode) {
+      loadedSession = syncSessionWithFormulas(saved, formulaIds);
+    }
+    if (loadedSession) return loadedSession.queue.length;
+    return formulaIds.length;
+  });
+
+  const [currentId, setCurrentId] = useState<string | null>(() => {
+    if (formulas.length === 0) return null;
+    const formulaIds = formulas.map((f) => f.id);
+    const saved = loadActiveSession();
+    let loadedSession: ActiveTrainingSession | null = null;
+    if (saved && saved.mode === mode) {
+      loadedSession = syncSessionWithFormulas(saved, formulaIds);
+    }
+    if (loadedSession) {
+      return loadedSession.currentId ?? loadedSession.queue[0] ?? null;
+    }
+    return formulaIds[0] ?? null;
+  });
+
   const [roundKey, setRoundKey] = useState(0);
   const prebuiltRoundRef = useRef<number | null>(null);
   const roundKeyRef = useRef<number>(roundKey);
@@ -163,8 +237,8 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const [cardPhase, setCardPhase] = useState<CardPhase>('idle');
 
   // Загрузка или инициализация сессии при изменении выбранных формул
-  const sessionReadyRef = useRef(false);
-  const prevFormulaIdsKeyRef = useRef<string>('');
+  const sessionReadyRef = useRef(true);
+  const prevFormulaIdsKeyRef = useRef<string>(formulas.map((f) => f.id).sort().join(','));
   const prevMasteryTargetRef = useRef<number>(masteryTarget);
 
   useEffect(() => {
@@ -172,6 +246,9 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
 
     const formulaIds = formulas.map((f) => f.id);
     const formulaIdsSortedStr = [...formulaIds].sort().join(',');
+    if (prevFormulaIdsKeyRef.current === formulaIdsSortedStr && sessionReadyRef.current) {
+      return;
+    }
     prevFormulaIdsKeyRef.current = formulaIdsSortedStr;
 
     const saved = loadActiveSession();
@@ -214,7 +291,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     setCardPhase('idle');
     setRoundKey((k) => k + 1);
     sessionReadyRef.current = true;
-  }, [formulaIdsKey]);
+  }, [formulaIdsKey, mode]);
 
   // Обработка изменения masteryTarget во время сессии без сброса прогресса
   useEffect(() => {
@@ -589,7 +666,11 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const handleSkip = useCallback(() => {
     if (!currentId || !currentFormula || cardPhase !== 'idle') return;
     setStatus('wrong');
-    setFlipped(true);
+    if (mode === 'assemble') {
+      setFlipped(true);
+    } else {
+      setFlipped(false);
+    }
 
     hasProgressRef.current = true;
     const existingStats = pendingStatsRef.current[currentId] || { total: 0, correct: 0 };
@@ -613,7 +694,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       paused: false,
       mode,
     });
-  }, [currentId, currentFormula, cardPhase, masteryMap, formulas]);
+  }, [currentId, currentFormula, cardPhase, masteryMap, formulas, mode]);
   const handleIdentifySelect = useCallback(
     (option: IdentifyOption) => {
       if (status !== 'idle' || cardPhase !== 'idle' || !currentId || !currentFormula) return;
@@ -1134,13 +1215,19 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             transition: 'none',
           }
         : {
-            transform: 'translateX(0) translateY(0) rotate(0deg) scale(1)',
-            opacity: 1,
+            transform: 'none',
             transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out',
           };
 
   return (
-    <div className="w-full h-full px-4 pt-3 pb-3 flex flex-col justify-between overflow-hidden overscroll-none select-none touch-none">
+    <div
+      className={
+        mode === 'identify'
+          ? 'w-full h-full px-4 pt-3 pb-4 overflow-y-auto overflow-x-hidden overscroll-contain select-none touch-pan-y'
+          : 'w-full h-full px-4 pt-3 pb-3 flex flex-col justify-between overflow-hidden overscroll-none select-none touch-none'
+      }
+    >
+      <div className={mode === 'identify' ? 'min-h-full flex flex-col justify-between gap-3' : 'w-full h-full flex flex-col justify-between'}>
       <div className="pt-2">
         <div className="text-left text-sm font-medium mb-1.5 text-[#4F6F75] dark:text-[#8FB3B8]">
           {doneCount} / {formulas.length}
@@ -1181,43 +1268,42 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           {showDeckUnderlay && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-3xl bg-white/75 dark:bg-[#162629]/75 border border-[#D8ECEE] dark:border-[#243D42]"
+              className="pointer-events-none absolute inset-0 rounded-3xl bg-white/75 dark:bg-[#162629]/75 border border-[#D8ECEE] dark:border-[#243D42] z-0"
               style={{
                 transform:
                   cardPhase === 'leaving'
                     ? 'translateY(0px) scale(1)'
                     : 'translateY(10px) scale(0.95)',
-                opacity: cardPhase === 'leaving' ? 0.95 : 0.65,
-                transition: 'transform 300ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease',
+                opacity: flipped ? 0 : (cardPhase === 'leaving' ? 0.95 : 0.65),
+                transition: 'transform 300ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out',
               }}
             />
           )}
 
           {/* Обёртка анимации колоды */}
-          <div style={deckMotionStyle}>
+          <div className="relative z-10" style={deckMotionStyle}>
             <div
               key={`${currentFormula.id}-${roundKey}`}
-              className={`relative w-full grid ${status === 'wrong' ? 'cursor-pointer' : ''}`}
+              className={`relative w-full ${mode === 'assemble' && status === 'wrong' ? 'cursor-pointer' : ''}`}
               style={{ perspective: '1200px' }}
               onClick={() => {
-                if (status === 'wrong' && cardPhase === 'idle') setFlipped((f) => !f);
+                if (mode === 'assemble' && status === 'wrong' && cardPhase === 'idle') setFlipped((f) => !f);
               }}
             >
               <div
-                className="grid relative"
+                className="relative w-full"
                 style={{
                   transformStyle: 'preserve-3d',
                   transition:
                     cardPhase === 'entering'
                       ? 'none'
                       : 'transform 520ms cubic-bezier(0.4, 0, 0.2, 1)',
-                  transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
-                  willChange: 'transform',
+                  transform: mode === 'assemble' && flipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
                 }}
               >
                 {/* Лицевая сторона */}
                 <div
-                  className={`[grid-area:1/1] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 flex flex-col gap-4 ${
+                  className={`relative w-full min-h-[340px] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 flex flex-col gap-4 ${
                     flipped ? 'pointer-events-none' : ''
                   }`}
                   style={{
@@ -1278,10 +1364,16 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                       <div className={`flex flex-col gap-2 ${status !== 'idle' ? 'pointer-events-none' : ''}`}>
                         {identifyOptions.map((opt) => {
                           let btnStyle = 'w-full px-3 py-2.5 rounded-xl border text-sm font-medium text-center transition-colors ';
-                          if (status === 'correct' && selectedOptionId === opt.id) {
+                          if (status === 'correct' && opt.isCorrect) {
                             btnStyle += 'border-emerald-500 bg-emerald-500/15 text-[#102A2E] dark:text-[#E6F4F5]';
-                          } else if (status === 'wrong' && selectedOptionId === opt.id) {
-                            btnStyle += 'border-rose-500 bg-rose-500/15 text-[#102A2E] dark:text-[#E6F4F5]';
+                          } else if (status === 'wrong') {
+                            if (opt.isCorrect) {
+                              btnStyle += 'border-emerald-500 bg-emerald-500/15 text-[#102A2E] dark:text-[#E6F4F5]';
+                            } else if (selectedOptionId === opt.id) {
+                              btnStyle += 'border-rose-500 bg-rose-500/15 text-[#102A2E] dark:text-[#E6F4F5]';
+                            } else {
+                              btnStyle += 'border-[#C5E2E6] bg-[#F2F9FA] text-[#102A2E] opacity-60 dark:border-[#2C484E] dark:bg-[#1B2E32] dark:text-[#E6F4F5]';
+                            }
                           } else {
                             btnStyle += 'border-[#C5E2E6] bg-[#F2F9FA] text-[#102A2E] hover:border-[#0E7490] dark:border-[#2C484E] dark:bg-[#1B2E32] dark:text-[#E6F4F5] dark:hover:border-[#14B8A6]';
                           }
@@ -1301,7 +1393,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                   )}
 
                   <div className="flex items-center justify-between gap-2 min-h-[20px]">
-                    {status === 'wrong' ? (
+                    {mode === 'assemble' && status === 'wrong' ? (
                       <p className="text-xs font-medium text-[#0E7490] dark:text-[#14B8A6]">
                         Нажмите, чтобы посмотреть правильный ответ
                       </p>
@@ -1323,6 +1415,50 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* Обратная сторона */}
+                {mode === 'assemble' && (
+                  <div
+                    className={`absolute inset-0 w-full h-full rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 flex flex-col gap-3 ${
+                      !flipped ? 'pointer-events-none' : ''
+                    }`}
+                    style={{
+                      backfaceVisibility: 'hidden',
+                      WebkitBackfaceVisibility: 'hidden',
+                      transform: 'rotateY(180deg)',
+                    }}
+                  >
+                    <h3 className="text-center font-bold text-sm uppercase tracking-wider text-[#4F6F75] dark:text-[#8FB3B8]">
+                      Правильный ответ
+                    </h3>
+
+                    <h4 className="text-center font-bold text-lg text-[#102A2E] dark:text-[#E6F4F5]">
+                      {currentFormula.title}
+                    </h4>
+
+                    <div className="rounded-2xl bg-[#EDF6F7] border border-transparent dark:bg-[#0E1A1C]/80 dark:border-[#243D42] px-4 py-3 flex items-center justify-center shrink-0">
+                      <MathRenderer nodes={fullAnswerNodes} className="text-xl text-[#102A2E] dark:text-[#E6F4F5]" />
+                    </div>
+
+                    <div className="flex-1 min-h-0 overflow-y-auto touch-pan-y pr-1 space-y-1.5">
+                      {currentFormula.variables.map((variable, index) => (
+                        <div key={index} className="flex items-center justify-between gap-2 text-xs bg-[#EDF6F7]/60 dark:bg-[#0E1A1C]/30 border border-[#D8ECEE]/70 dark:border-[#243D42]/50 px-3 pt-2.5 pb-2 rounded-xl">
+                          <div className="flex min-w-0 items-baseline space-x-2 leading-snug">
+                            <MathRenderer nodes={[variable.node]} className="text-sm leading-none shrink-0 text-slate-900 dark:text-slate-100" />
+                            <span className="min-w-0 text-slate-900 dark:text-slate-100 leading-snug">— {variable.description}</span>
+                          </div>
+                          {variable.unit ? (
+                            <UnitRenderer unit={variable.unit} className="self-center shrink-0 bg-white dark:bg-[#1B2B2E] px-1.5 py-0.5 rounded text-slate-900 dark:text-slate-100 border border-[#D8ECEE] dark:border-[#243D42]" />
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+
+                    <p className="text-center text-xs font-medium text-[#0E7490] dark:text-[#14B8A6] shrink-0">
+                      Нажмите на карточку, чтобы вернуться к своему ответу
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1337,6 +1473,14 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             className="w-full max-w-[340px] py-2.5 rounded-xl bg-[#0E7490] text-white text-sm font-medium transition-colors hover:bg-[#0891B2] disabled:opacity-60"
           >
             Дальше
+          </button>
+        ) : mode === 'identify' ? (
+          <button
+            onClick={handleSkip}
+            disabled={cardPhase !== 'idle'}
+            className="w-full max-w-[340px] py-2.5 rounded-xl border border-[#D8ECEE] dark:border-[#243D42] text-[#4F6F75] dark:text-[#8FB3B8] text-sm font-medium transition-colors disabled:opacity-60"
+          >
+            Пропустить
           </button>
         ) : (
           <div className="grid grid-cols-2 gap-3 w-full max-w-[340px]">
@@ -1356,6 +1500,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             </button>
           </div>
         )}
+      </div>
       </div>
     </div>
   );
