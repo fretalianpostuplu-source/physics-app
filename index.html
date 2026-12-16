@@ -11,9 +11,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" id="meta-color-scheme" content="light dark" />
-    <meta name="theme-color" content="#F4F7F8" />
-    <title>Физика. Тренажёр</title>
-    <script>
+    <meta name="theme-color" id="theme-color-meta" content="#0d6e7c" />
+<script>
+  (function () {
+    const saved = localStorage.getItem('physics-theme'); // 'dark' | 'light'
+    const isDark = saved === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+    document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+    const meta = document.getElementById('theme-color-meta');
+    if (meta) meta.setAttribute('content', isDark ? '#0f172a' : '#0d6e7c');
+  })();
+</script>
       try {
         const theme = localStorage.getItem('physics-app-theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
         const isDark = theme === 'dark';
