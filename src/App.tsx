@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { BookOpen, Play, BarChart2, Settings as SettingsIcon, FolderPlus, Plus, Minus, Check } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef, type ChangeEvent } from 'react';
+import { BookOpen, Play, BarChart2, Settings as SettingsIcon, FolderPlus, Plus, Minus, Check, Download, Upload } from 'lucide-react';
 import { db, initializeDatabase } from './db/database';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { CatalogView } from './components/CatalogView';
@@ -8,6 +8,7 @@ import { StatsView } from './components/StatsView';
 import { FormulaEditor } from './components/FormulaEditor';
 import { Formula } from './types/models';
 import { loadActiveSession, saveActiveSession, commitSessionStatsOnly, syncSessionWithFormulas, type TrainingMode } from './utils/trainingSession';
+import { exportDatabaseBackup, parseBackupFile, importDatabaseBackup, type BackupData } from './utils/backup';
 
 function readClampedInt(key: string, fallback: number, min: number, max: number): number {
   try {
@@ -52,6 +53,64 @@ export function App() {
     return 'assemble';
   });
   const [pendingModeSwitch, setPendingModeSwitch] = useState<TrainingMode | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [pendingBackup, setPendingBackup] = useState<BackupData | null>(null);
+  const [backupFeedback, setBackupFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [isBackupBusy, setIsBackupBusy] = useState(false);
+
+  const handleExportBackup = async () => {
+    setIsBackupBusy(true);
+    setBackupFeedback(null);
+    try {
+      const result = await exportDatabaseBackup();
+      if (result === 'downloaded') {
+        setBackupFeedback({ type: 'success', text: 'Файл резервной копии сохранён.' });
+      } else if (result === 'shared') {
+        setBackupFeedback({ type: 'success', text: 'Резервная копия отправлена.' });
+      }
+    } catch {
+      setBackupFeedback({ type: 'error', text: 'Не удалось экспортировать базу.' });
+    } finally {
+      setIsBackupBusy(false);
+    }
+  };
+
+  const handleImportFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBackupFeedback(null);
+    try {
+      const data = await parseBackupFile(file);
+      setPendingBackup(data);
+    } catch (err) {
+      setBackupFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Не удалось прочитать файл.',
+      });
+    }
+  };
+
+  const handleConfirmImport = async (mode: 'replace' | 'merge') => {
+    if (!pendingBackup) return;
+    setIsBackupBusy(true);
+    try {
+      await importDatabaseBackup(pendingBackup, mode);
+      setBackupFeedback({
+        type: 'success',
+        text:
+          mode === 'replace'
+            ? `База заменена (${pendingBackup.formulas.length} ф.).`
+            : `Импортировано ${pendingBackup.formulas.length} ф.`,
+      });
+      setPendingBackup(null);
+    } catch {
+      setBackupFeedback({ type: 'error', text: 'Ошибка при загрузке базы из файла.' });
+    } finally {
+      setIsBackupBusy(false);
+    }
+  };
 
   const [isCatalogEditMode, setIsCatalogEditMode] = useState(false);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
@@ -427,10 +486,99 @@ export function App() {
                 </div>
               </div>
             </div>
+
+            <div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] space-y-3">
+              <div>
+                <h3 className="text-sm font-semibold uppercase tracking-wide text-[#4F6F75] dark:text-[#8FB3B8]">
+                  Резервная копия
+                </h3>
+                <p className="text-xs text-[#4F6F75] dark:text-[#8FB3B8] mt-1">
+                  Сохраните разделы, формулы и статистику в JSON-файл или перенесите базу с другого устройства
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={isBackupBusy}
+                  onClick={handleExportBackup}
+                  className="py-2.5 px-3 rounded-xl bg-[#0E7490] hover:bg-[#0891B2] text-white text-sm font-medium flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>Экспорт</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isBackupBusy}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="py-2.5 px-3 rounded-xl border border-[#D8ECEE] dark:border-[#2C484E] text-[#102A2E] dark:text-[#E6F4F5] hover:bg-[#EDF6F7] dark:hover:bg-[#1B2E32] text-sm font-medium flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                >
+                  <Upload className="w-4 h-4 shrink-0" />
+                  <span>Импорт</span>
+                </button>
+              </div>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json,text/plain"
+                onChange={handleImportFileChange}
+                className="hidden"
+              />
+
+              {backupFeedback && (
+                <p
+                  className={`text-xs font-medium ${
+                    backupFeedback.type === 'error'
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-[#0E7490] dark:text-[#14B8A6]'
+                  }`}
+                >
+                  {backupFeedback.text}
+                </p>
+              )}
+            </div>
           </div>
         )}
         </div>
       </main>
+
+      {pendingBackup !== null && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm animate-modal-backdrop flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 animate-modal-panel">
+            <h3 className="text-lg font-bold text-[#102A2E] dark:text-[#E6F4F5] text-center">Импорт базы</h3>
+            <p className="text-sm text-[#4F6F75] dark:text-[#8FB3B8] text-center">
+              В файле найдено {pendingBackup.folders.length} разд. и {pendingBackup.formulas.length} ф. Как загрузить данные?
+            </p>
+            <div className="flex flex-col gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={isBackupBusy}
+                onClick={() => void handleConfirmImport('merge')}
+                className="w-full bg-[#0E7490] hover:bg-[#0891B2] text-white py-2.5 px-4 rounded-xl font-medium text-sm transition-colors shadow-md disabled:opacity-50"
+              >
+                Добавить к текущим
+              </button>
+              <button
+                type="button"
+                disabled={isBackupBusy}
+                onClick={() => void handleConfirmImport('replace')}
+                className="w-full bg-transparent hover:bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/30 py-2.5 px-4 rounded-xl font-medium text-sm transition-colors disabled:opacity-50"
+              >
+                Заменить всю базу
+              </button>
+              <button
+                type="button"
+                disabled={isBackupBusy}
+                onClick={() => setPendingBackup(null)}
+                className="w-full py-2.5 rounded-xl border border-[#D8ECEE] dark:border-[#2C484E] text-[#4F6F75] dark:text-[#8FB3B8] text-sm font-medium transition-colors hover:bg-[#EDF6F7] dark:hover:bg-[#1B2E32]"
+              >
+                Отмена
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {pendingModeSwitch !== null && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm animate-modal-backdrop flex items-center justify-center p-4">
