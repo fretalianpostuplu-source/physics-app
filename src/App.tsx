@@ -254,6 +254,10 @@ export function App() {
 
     if (typeof doc.startViewTransition === 'function') {
       const root = document.documentElement;
+      const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeColorMeta) {
+        themeColorMeta.setAttribute('content', nextTheme === 'dark' ? '#0B1517' : '#0E6B74');
+      }
       root.classList.add('theme-init');
       const transition = doc.startViewTransition(() => {
         syncThemeDom(nextTheme);
@@ -401,8 +405,8 @@ export function App() {
       <main
         className={
           activeTab === 'train'
-            ? 'min-h-0 flex-1 overflow-hidden p-0'
-            : 'min-h-0 flex-1 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch] p-4 pb-6'
+            ? 'min-h-0 flex-1 overflow-hidden p-0 pb-6'
+            : 'min-h-0 flex-1 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch] p-4 pb-10'
         }
       >
         <div key={activeTab} className="w-full h-full animate-screen-enter">
@@ -454,7 +458,7 @@ export function App() {
                 }`}
               >
                 <span
-                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
+                  className={`theme-switch-knob pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
                     theme === 'dark' ? 'translate-x-5' : 'translate-x-0'
                   }`}
                 />
@@ -816,8 +820,8 @@ export function App() {
             onClick={() => handleTabChange('train')}
             className="flex flex-col items-center justify-end gap-1 pb-0.5 group"
           >
-            <span className="w-[62px] h-[62px] -mt-9 rounded-full bg-[#0E7490] dark:bg-[#14B8A6] group-hover:bg-[#0891B2] dark:group-hover:bg-[#2DD4BF] text-white border-[5px] border-white dark:border-[#0B1517] shadow-lg flex items-center justify-center transition-transform duration-150 group-active:scale-95">
-              <Play className="w-7 h-7 ml-0.5 fill-white text-white" />
+            <span className="w-[56px] h-[56px] -mt-7 rounded-full bg-[#0E7490] dark:bg-[#14B8A6] group-hover:bg-[#0891B2] dark:group-hover:bg-[#2DD4BF] text-white border-[4px] border-white dark:border-[#0B1517] shadow-lg flex items-center justify-center transition-transform duration-150 group-active:scale-95">
+              <Play className="w-6 h-6 ml-0.5 fill-white text-white" />
             </span>
             <span
               className={`text-xs font-semibold leading-none ${
