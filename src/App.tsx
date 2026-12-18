@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, type ChangeEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { BookOpen, Play, BarChart2, Settings as SettingsIcon, FolderPlus, Plus, Minus, Check, Download, Upload } from 'lucide-react';
 import { db, initializeDatabase } from './db/database';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -126,10 +127,9 @@ export function App() {
     return null;
   });
 
-  const applyTheme = useCallback((currentTheme: 'light' | 'dark') => {
+  const syncThemeDom = useCallback((currentTheme: 'light' | 'dark') => {
     const isDark = currentTheme === 'dark';
     const root = document.documentElement;
-    root.classList.add('theme-init');
     root.classList.toggle('dark', isDark);
     root.style.colorScheme = isDark ? 'dark' : 'light';
     document.getElementById('meta-color-scheme')?.setAttribute('content', isDark ? 'dark' : 'light');
@@ -139,6 +139,18 @@ export function App() {
     if (themeColorMeta) {
       themeColorMeta.setAttribute('content', isDark ? '#0B1517' : '#0E6B74');
     }
+  }, []);
+
+  const applyTheme = useCallback((currentTheme: 'light' | 'dark') => {
+    const isDark = currentTheme === 'dark';
+    const root = document.documentElement;
+    if (root.classList.contains('dark') === isDark) {
+      syncThemeDom(currentTheme);
+      return;
+    }
+
+    root.classList.add('theme-init');
+    syncThemeDom(currentTheme);
 
     const rootEl = document.getElementById('root');
     if (rootEl) {
@@ -154,7 +166,7 @@ export function App() {
         root.classList.remove('theme-init');
       });
     });
-  }, []);
+  }, [syncThemeDom]);
 
   useEffect(() => {
     let raf1 = 0;
@@ -231,12 +243,33 @@ export function App() {
   const selectedFormulas = formulas.filter(f => f.enabled);
 
   const toggleTheme = async () => {
-    const nextTheme = theme === 'light' ? 'dark' : 'light';
-    setTheme(nextTheme);
+    const nextTheme: 'light' | 'dark' = theme === 'light' ? 'dark' : 'light';
     try {
       localStorage.setItem('physics-app-theme', nextTheme);
     } catch {}
-    applyTheme(nextTheme);
+
+    const doc = document as unknown as {
+      startViewTransition?: (callback: () => void) => { finished: Promise<void> };
+    };
+
+    if (typeof doc.startViewTransition === 'function') {
+      const root = document.documentElement;
+      root.classList.add('theme-init');
+      const transition = doc.startViewTransition(() => {
+        syncThemeDom(nextTheme);
+        flushSync(() => {
+          setTheme(nextTheme);
+        });
+        void root.offsetHeight;
+      });
+      transition.finished.finally(() => {
+        root.classList.remove('theme-init');
+      });
+    } else {
+      setTheme(nextTheme);
+      applyTheme(nextTheme);
+    }
+
     await db.settings.update('main', { theme: nextTheme });
   };
 
@@ -327,28 +360,14 @@ export function App() {
       return;
     }
 
-    if (activeTab === 'train') {
+    if (activeTab === 'train' || activeTab === 'settings') {
       const session = loadActiveSession();
       const hasDraft = Boolean(session?.draft && Object.keys(session.draft.placed).length > 0);
       if ((session?.hasProgress || hasDraft) && !session?.paused) {
         setPendingLeaveTab(tab);
         return;
-      } else if (!hasDraft) {
+      } else if (session && !session.paused && !session.hasProgress && !hasDraft) {
         saveActiveSession(null);
-      }
-    }
-
-    if (activeTab === 'settings') {
-      const session = loadActiveSession();
-      const hasDraft = Boolean(session?.draft && Object.keys(session.draft.placed).length > 0);
-      if (session) {
-        if (session.hasProgress || hasDraft) {
-          if (!session.paused) {
-            saveActiveSession({ ...session, paused: true });
-          }
-        } else {
-          saveActiveSession(null);
-        }
       }
     }
 
@@ -773,12 +792,12 @@ export function App() {
       })()}
 
       <nav
-        className="shrink-0 z-40 bg-white dark:bg-[#0B1517] border-t border-[#D8ECEE] dark:border-[#243D42] px-4 pt-1.5 shadow-lg flex items-center"
+        className="relative overflow-visible shrink-0 z-40 rounded-t-2xl bg-white dark:bg-[#0B1517] border-t border-[#D8ECEE] dark:border-[#243D42] px-4 pt-2 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_20px_rgba(0,0,0,0.35)] flex items-center"
         style={{ paddingBottom: 'max(8px, calc(env(safe-area-inset-bottom, 0px) - 14px))' }}
       >
         <div className="w-full max-w-md mx-auto">
         <div
-          className={`w-full flex items-center justify-between px-2 transition-all duration-300 ease-in-out ${
+          className={`w-full grid grid-cols-3 items-end transition-all duration-300 ease-in-out ${
             showCatalogEditBar
               ? 'opacity-0 translate-y-2 pointer-events-none absolute inset-x-4'
               : 'opacity-100 translate-y-0'
@@ -786,23 +805,36 @@ export function App() {
         >
           <button
             onClick={() => handleTabChange('formulas')}
-            className={`flex flex-col items-center ${activeTab === 'formulas' ? 'text-[#0E7490] dark:text-[#14B8A6]' : 'text-[#4F6F75]'}`}
+            className={`flex flex-col items-center justify-end gap-1 pb-0.5 ${
+              activeTab === 'formulas' ? 'text-[#0E7490] dark:text-[#14B8A6]' : 'text-[#4F6F75] dark:text-[#8FB3B8]'
+            }`}
           >
             <BookOpen className="w-6 h-6" />
-            <span className="text-xs">Формулы</span>
+            <span className="text-xs font-medium leading-none">Формулы</span>
           </button>
           <button
             onClick={() => handleTabChange('train')}
-            className="bg-[#0E7490] hover:bg-[#0891B2] text-white p-3 rounded-full shadow-lg transition-colors"
+            className="flex flex-col items-center justify-end gap-1 pb-0.5 group"
           >
-            <Play className="w-7 h-7 ml-0.5" />
+            <span className="w-[62px] h-[62px] -mt-9 rounded-full bg-[#0E7490] dark:bg-[#14B8A6] group-hover:bg-[#0891B2] dark:group-hover:bg-[#2DD4BF] text-white border-[5px] border-white dark:border-[#0B1517] shadow-lg flex items-center justify-center transition-transform duration-150 group-active:scale-95">
+              <Play className="w-7 h-7 ml-0.5 fill-white text-white" />
+            </span>
+            <span
+              className={`text-xs font-semibold leading-none ${
+                activeTab === 'train' ? 'text-[#0E7490] dark:text-[#14B8A6]' : 'text-[#102A2E] dark:text-[#E6F4F5]'
+              }`}
+            >
+              Изучать
+            </span>
           </button>
           <button
             onClick={() => handleTabChange('stats')}
-            className={`flex flex-col items-center ${activeTab === 'stats' ? 'text-[#0E7490] dark:text-[#14B8A6]' : 'text-[#4F6F75]'}`}
+            className={`flex flex-col items-center justify-end gap-1 pb-0.5 ${
+              activeTab === 'stats' ? 'text-[#0E7490] dark:text-[#14B8A6]' : 'text-[#4F6F75] dark:text-[#8FB3B8]'
+            }`}
           >
             <BarChart2 className="w-6 h-6" />
-            <span className="text-xs">Статистика</span>
+            <span className="text-xs font-medium leading-none">Статистика</span>
           </button>
         </div>
 
