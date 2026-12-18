@@ -33,8 +33,11 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
   const [editFolderName, setEditFolderName] = useState('');
 
 
-  const folders = useLiveQuery(() => db.folders.orderBy('order').toArray(), []) ?? [];
-  const formulas = useLiveQuery(() => db.formulas.toArray(), []) ?? [];
+  const rawFolders = useLiveQuery(() => db.folders.orderBy('order').toArray(), []);
+  const rawFormulas = useLiveQuery(() => db.formulas.toArray(), []);
+  const isDbLoading = rawFolders === undefined || rawFormulas === undefined;
+  const folders = rawFolders ?? [];
+  const formulas = rawFormulas ?? [];
 
   const lastSignalRef = useRef(openNewFolderSignal);
 
@@ -267,23 +270,33 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
 
 
 
-      <div className="space-y-2">
-        <h3 className="text-xs uppercase tracking-wider text-[#4F6F75] font-semibold px-1">Разделы</h3>
-        <div className="space-y-2">{rootFolders.map(folder => renderFolder(folder))}</div>
-      </div>
-
-      <div className="space-y-2">
-        {rootFormulas.length > 0 && <>
-          <h3 className="text-xs uppercase tracking-wider text-[#4F6F75] font-semibold px-1">Формулы</h3>
-          <div className="space-y-3">{rootFormulas.map(renderFormula)}</div>
-        </>}
-        {rootFormulas.length === 0 && rootFolders.length === 0 && (
-          <div className="bg-white dark:bg-[#162629] p-8 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] text-center space-y-2">
-            <BookOpen className="w-10 h-10 mx-auto text-[#4F6F75] opacity-50" />
-            <p className="text-sm text-[#4F6F75]">В каталоге пока нет разделов и формул.</p>
+      {isDbLoading ? (
+        <div className="space-y-2.5 pt-1" aria-busy="true" aria-label="Загрузка каталога">
+          <div className="h-12 rounded-2xl bg-white/70 dark:bg-[#162629]/70 border border-[#D8ECEE] dark:border-[#243D42] animate-pulse" />
+          <div className="h-12 rounded-2xl bg-white/70 dark:bg-[#162629]/70 border border-[#D8ECEE] dark:border-[#243D42] animate-pulse" />
+          <div className="h-12 rounded-2xl bg-white/70 dark:bg-[#162629]/70 border border-[#D8ECEE] dark:border-[#243D42] animate-pulse" />
+        </div>
+      ) : (
+        <>
+          <div className="space-y-2">
+            <h3 className="text-xs uppercase tracking-wider text-[#4F6F75] dark:text-[#8FB3B8] font-semibold px-1">Разделы</h3>
+            <div className="space-y-2">{rootFolders.map(folder => renderFolder(folder))}</div>
           </div>
-        )}
-      </div>
+
+          <div className="space-y-2">
+            {rootFormulas.length > 0 && <>
+              <h3 className="text-xs uppercase tracking-wider text-[#4F6F75] dark:text-[#8FB3B8] font-semibold px-1">Формулы</h3>
+              <div className="space-y-3">{rootFormulas.map(renderFormula)}</div>
+            </>}
+            {rootFormulas.length === 0 && rootFolders.length === 0 && (
+              <div className="bg-white dark:bg-[#162629] p-8 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] text-center space-y-2">
+                <BookOpen className="w-10 h-10 mx-auto text-[#4F6F75] opacity-50" />
+                <p className="text-sm text-[#4F6F75] dark:text-[#8FB3B8]">В каталоге пока нет разделов и формул.</p>
+              </div>
+            )}
+          </div>
+        </>
+      )}
 
       {showNewFolderModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">

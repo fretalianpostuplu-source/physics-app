@@ -34,7 +34,7 @@ export function App() {
     try {
       const saved = localStorage.getItem('physics-app-theme');
       if (saved === 'dark' || saved === 'light') return saved;
-      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      return 'light';
     } catch {
       return 'light';
     }
@@ -129,14 +129,28 @@ export function App() {
   const applyTheme = useCallback((currentTheme: 'light' | 'dark') => {
     const isDark = currentTheme === 'dark';
     document.documentElement.classList.toggle('dark', isDark);
-    document.documentElement.style.colorScheme = isDark ? 'dark' : 'light dark';
-    document.getElementById('meta-color-scheme')?.setAttribute('content', isDark ? 'dark' : 'light dark');
+    document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+    document.getElementById('meta-color-scheme')?.setAttribute('content', isDark ? 'dark' : 'light');
     document.documentElement.style.backgroundColor = isDark ? '#0B1517' : '#F4F7F8';
     document.documentElement.style.color = isDark ? '#F8FAFC' : '#0F172A';
     const themeColorMeta = document.querySelector('meta[name="theme-color"]');
     if (themeColorMeta) {
       themeColorMeta.setAttribute('content', isDark ? '#0B1517' : '#0E6B74');
     }
+  }, []);
+
+  useEffect(() => {
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        document.documentElement.classList.remove('theme-init');
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
   }, []);
 
   useEffect(() => {
@@ -333,16 +347,18 @@ export function App() {
   const showCatalogEditBar = activeTab === 'formulas' && isCatalogEditMode;
 
   return (
-    <div className="h-dvh overflow-hidden bg-[#F4F7F8] dark:bg-[#0E1A1C] text-[#102A2E] dark:text-[#E6F4F5] flex flex-col max-w-md mx-auto relative shadow-2xl">
-      <header className="bg-[#0E6B74] dark:bg-[#0B1517] text-white px-4 py-3 rounded-b-2xl shadow-md flex items-center justify-between z-10">
-        <div className="flex items-center space-x-2 min-w-0">
-          <button onClick={() => handleTabChange('settings')} className="p-2 rounded-xl hover:bg-white/10 transition-colors shrink-0">
-            <SettingsIcon className="w-6 h-6" />
-          </button>
-          <span className="font-semibold text-sm sm:text-base whitespace-nowrap truncate">Физика. Тренажёр</span>
-        </div>
-        <div className="text-xs bg-white/15 px-2.5 py-1 rounded-full font-medium whitespace-nowrap shrink-0 ml-2 min-h-[22px] flex items-center justify-center">
-          {!isDbLoading && `База: ${formulasCount} ф.`}
+    <div className="h-full overflow-hidden bg-[#F4F7F8] dark:bg-[#0E1A1C] text-[#102A2E] dark:text-[#E6F4F5] flex flex-col max-w-md mx-auto relative shadow-2xl">
+      <header className="shrink-0 bg-[#0E6B74] dark:bg-[#0B1517] text-white pt-[env(safe-area-inset-top,0px)] px-4 rounded-b-2xl shadow-md z-10">
+        <div className="min-h-14 flex items-center justify-between">
+          <div className="flex items-center space-x-2 min-w-0">
+            <button onClick={() => handleTabChange('settings')} className="p-2 rounded-xl hover:bg-white/10 transition-colors shrink-0">
+              <SettingsIcon className="w-6 h-6" />
+            </button>
+            <span className="font-semibold text-sm sm:text-base whitespace-nowrap truncate">Физика. Тренажёр</span>
+          </div>
+          <div className="text-xs bg-white/15 px-2.5 py-1 rounded-full font-medium whitespace-nowrap shrink-0 ml-2 min-h-[22px] flex items-center justify-center">
+            {!isDbLoading && `База: ${formulasCount} ф.`}
+          </div>
         </div>
       </header>
 
@@ -350,7 +366,7 @@ export function App() {
         className={
           activeTab === 'train'
             ? 'min-h-0 flex-1 overflow-hidden p-0'
-            : 'min-h-0 flex-1 overflow-y-auto p-4 pb-6'
+            : 'min-h-0 flex-1 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch] p-4 pb-6'
         }
       >
         <div key={activeTab} className="w-full h-full animate-screen-enter">
@@ -725,7 +741,7 @@ export function App() {
         );
       })()}
 
-      <nav className="shrink-0 z-40 bg-white dark:bg-[#0B1517] border-t border-[#D8ECEE] dark:border-[#243D42] px-4 py-2 shadow-lg min-h-[64px] flex items-center">
+      <nav className="shrink-0 z-40 bg-white dark:bg-[#0B1517] border-t border-[#D8ECEE] dark:border-[#243D42] px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] shadow-lg flex items-center">
         <div className="w-full max-w-md mx-auto">
         <div
           className={`w-full flex items-center justify-between px-2 transition-all duration-300 ease-in-out ${

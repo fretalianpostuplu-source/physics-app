@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" class="theme-init">
   <head>
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
 <link rel="manifest" href="./manifest.webmanifest" />
@@ -10,24 +10,25 @@
 <meta name="apple-mobile-web-app-title" content="Физика" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="color-scheme" id="meta-color-scheme" content="light dark" />
+    <meta name="color-scheme" id="meta-color-scheme" content="light" />
     <meta name="theme-color" id="theme-color-meta" content="#0E6B74" />
     <script>
       (function () {
         try {
           const saved = localStorage.getItem('physics-app-theme');
-          const isDark = saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          const isDark = saved === 'dark';
           document.documentElement.classList.toggle('dark', isDark);
           document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+          document.documentElement.style.backgroundColor = isDark ? '#0B1517' : '#F4F7F8';
           const metaScheme = document.getElementById('meta-color-scheme');
-          if (metaScheme) metaScheme.setAttribute('content', isDark ? 'dark' : 'light dark');
+          if (metaScheme) metaScheme.setAttribute('content', isDark ? 'dark' : 'light');
           const meta = document.getElementById('theme-color-meta');
           if (meta) meta.setAttribute('content', isDark ? '#0B1517' : '#0E6B74');
         } catch (e) {}
       })();
     </script>
   </head>
-  <body class="bg-[#F4F7F8] dark:bg-[#0E1A1C] text-[#102A2E] antialiased">
+  <body class="bg-[#F4F7F8] dark:bg-[#0B1517] text-[#102A2E] dark:text-[#E6F4F5] antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

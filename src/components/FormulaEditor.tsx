@@ -958,7 +958,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
 
   return (
     <section className="fixed inset-0 z-[100] mx-auto flex h-dvh w-full max-w-[360px] flex-col overflow-hidden bg-[#EDF6F7] text-[#102A2E] dark:bg-[#0E1A1C] dark:text-[#E6F4F5]">
-      <header className="shrink-0 border-b border-[#D8ECEE] bg-white px-3 py-2 dark:border-[#243D42] dark:bg-[#0B1517]">
+      <header className="shrink-0 border-b border-[#D8ECEE] bg-white px-3 pt-[max(0.5rem,env(safe-area-inset-top,0px))] pb-2 dark:border-[#243D42] dark:bg-[#0B1517]">
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => {
             try {
