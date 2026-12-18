@@ -317,6 +317,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const [dragging, setDragging] = useState<DragState | null>(null);
   const [hoveredSlotId, setHoveredSlotId] = useState<string | null>(null);
   const lastTapRef = useRef<{ slotId: string; time: number } | null>(null);
+  const cardPointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const nextTimerRef = useRef<number | null>(null);
   const leaveTimerRef = useRef<number | null>(null);
 
@@ -883,6 +884,10 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       : [...skippedIdsRef.current, currentId];
     const remainingQueue = queueRef.current.filter((id) => id !== currentId);
 
+    if (mode === 'assemble' && puzzle) {
+      setWrongSlotIds(new Set(puzzle.slotIds));
+    }
+
     setFlipped(mode === 'assemble');
     statusRef.current = 'wrong';
     setStatus('wrong');
@@ -908,7 +913,35 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       hasProgress: true,
       draft: undefined,
     });
-  }, [currentId, currentFormula, cardPhase, mode, writeSession]);
+  }, [currentId, currentFormula, cardPhase, mode, puzzle, writeSession]);
+
+  const handleCardPointerDown = useCallback(
+    (e: React.PointerEvent) => {
+      if (mode === 'assemble' && status === 'wrong' && cardPhase === 'idle') {
+        cardPointerStartRef.current = { x: e.clientX, y: e.clientY };
+      }
+    },
+    [mode, status, cardPhase]
+  );
+
+  const handleCardPointerUp = useCallback(
+    (e: React.PointerEvent) => {
+      if (!cardPointerStartRef.current) return;
+      const start = cardPointerStartRef.current;
+      cardPointerStartRef.current = null;
+      if (mode === 'assemble' && status === 'wrong' && cardPhase === 'idle') {
+        const dist = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+        if (dist <= 8) {
+          setFlipped((f) => !f);
+        }
+      }
+    },
+    [mode, status, cardPhase]
+  );
+
+  const handleCardPointerCancel = useCallback(() => {
+    cardPointerStartRef.current = null;
+  }, []);
 
   const handleIdentifySelect = useCallback(
     (option: IdentifyOption) => {
@@ -1315,7 +1348,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         if (isCorrect) {
           cls += ' border-emerald-500 bg-emerald-500/15';
         } else if (isWrong) {
-          cls += ' border-rose-500 bg-rose-500/15';
+          cls += ' border-red-500 bg-red-500/10 dark:border-red-500 dark:bg-red-500/20';
         } else if (isHovered) {
           cls += ' border-[#0E7490] dark:border-[#14B8A6] bg-[#0E7490]/10 dark:bg-[#14B8A6]/15';
         } else if (visibleTile) {
@@ -1524,9 +1557,9 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
               key={`${currentFormula.id}-${roundKey}`}
               className={`relative w-full ${mode === 'assemble' && status === 'wrong' ? 'cursor-pointer' : ''}`}
               style={{ perspective: '1200px' }}
-              onClick={() => {
-                if (mode === 'assemble' && status === 'wrong' && cardPhase === 'idle') setFlipped((f) => !f);
-              }}
+              onPointerDown={handleCardPointerDown}
+              onPointerUp={handleCardPointerUp}
+              onPointerCancel={handleCardPointerCancel}
             >
               <div
                 className="relative w-full"
@@ -1541,7 +1574,11 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
               >
                 {/* Лицевая сторона */}
                 <div
-                  className={`relative w-full min-h-[340px] rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 flex flex-col gap-4 ${
+                  className={`relative w-full min-h-[340px] rounded-3xl bg-white dark:bg-[#162629] ${
+                    mode === 'assemble' && status === 'wrong'
+                      ? 'border-2 border-red-500 ring-2 ring-red-500/30'
+                      : 'border border-[#D8ECEE] dark:border-[#243D42]'
+                  } p-4 flex flex-col gap-4 ${
                     flipped ? 'pointer-events-none' : ''
                   }`}
                   style={{
@@ -1657,7 +1694,11 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                 {/* Обратная сторона */}
                 {mode === 'assemble' && (
                   <div
-                    className={`absolute inset-0 w-full h-full rounded-3xl bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] p-4 flex flex-col gap-3 ${
+                    className={`absolute inset-0 w-full h-full rounded-3xl bg-white dark:bg-[#162629] ${
+                      mode === 'assemble' && status === 'wrong'
+                        ? 'border-2 border-red-500 ring-2 ring-red-500/30'
+                        : 'border border-[#D8ECEE] dark:border-[#243D42]'
+                    } p-4 flex flex-col gap-3 ${
                       !flipped ? 'pointer-events-none' : ''
                     }`}
                     style={{
@@ -1666,11 +1707,11 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                       transform: 'rotateY(180deg)',
                     }}
                   >
-                    <h3 className="text-center font-bold text-sm uppercase tracking-wider text-[#4F6F75] dark:text-[#8FB3B8]">
+                    <h3 className="text-center font-bold text-sm uppercase tracking-wider text-[#4F6F75] dark:text-[#8FB3B8] shrink-0">
                       Правильный ответ
                     </h3>
 
-                    <h4 className="text-center font-bold text-lg text-[#102A2E] dark:text-[#E6F4F5]">
+                    <h4 className="text-center font-bold text-lg text-[#102A2E] dark:text-[#E6F4F5] shrink-0">
                       {currentFormula.title}
                     </h4>
 
@@ -1678,7 +1719,10 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                       <MathRenderer nodes={fullAnswerNodes} className="text-xl text-[#102A2E] dark:text-[#E6F4F5]" />
                     </div>
 
-                    <div className="flex-1 min-h-0 overflow-y-auto touch-pan-y pr-1 space-y-1.5">
+                    <div
+                      className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1 space-y-1.5"
+                      style={{ WebkitOverflowScrolling: 'touch' }}
+                    >
                       {currentFormula.variables.map((variable, index) => (
                         <div key={index} className="flex items-center justify-between gap-2 text-xs bg-[#EDF6F7]/60 dark:bg-[#0E1A1C]/30 border border-[#D8ECEE]/70 dark:border-[#243D42]/50 px-3 pt-2.5 pb-2 rounded-xl">
                           <div className="flex min-w-0 items-baseline space-x-2 leading-snug">

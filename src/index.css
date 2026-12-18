@@ -24,9 +24,9 @@ body,
   overscroll-behavior: none;
 }
 
-.theme-init *,
-.theme-init *::before,
-.theme-init *::after {
+html.theme-init *,
+html.theme-init *::before,
+html.theme-init *::after {
   transition: none !important;
 }
 
@@ -57,9 +57,7 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-* {
-  @apply transition-colors duration-300 ease-in-out;
-}
+
 
 @keyframes screenEnter {
   from {

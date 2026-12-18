@@ -128,15 +128,32 @@ export function App() {
 
   const applyTheme = useCallback((currentTheme: 'light' | 'dark') => {
     const isDark = currentTheme === 'dark';
-    document.documentElement.classList.toggle('dark', isDark);
-    document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+    const root = document.documentElement;
+    root.classList.add('theme-init');
+    root.classList.toggle('dark', isDark);
+    root.style.colorScheme = isDark ? 'dark' : 'light';
     document.getElementById('meta-color-scheme')?.setAttribute('content', isDark ? 'dark' : 'light');
-    document.documentElement.style.backgroundColor = isDark ? '#0B1517' : '#F4F7F8';
-    document.documentElement.style.color = isDark ? '#F8FAFC' : '#0F172A';
+    root.style.backgroundColor = isDark ? '#0B1517' : '#F4F7F8';
+    root.style.color = isDark ? '#F8FAFC' : '#0F172A';
     const themeColorMeta = document.querySelector('meta[name="theme-color"]');
     if (themeColorMeta) {
       themeColorMeta.setAttribute('content', isDark ? '#0B1517' : '#0E6B74');
     }
+
+    const rootEl = document.getElementById('root');
+    if (rootEl) {
+      rootEl.style.opacity = '0.999';
+      void rootEl.offsetHeight;
+    }
+
+    requestAnimationFrame(() => {
+      if (rootEl) {
+        rootEl.style.opacity = '';
+      }
+      requestAnimationFrame(() => {
+        root.classList.remove('theme-init');
+      });
+    });
   }, []);
 
   useEffect(() => {
@@ -406,8 +423,22 @@ export function App() {
 
             <div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] flex items-center justify-between">
               <span className="font-medium">Тёмная тема</span>
-              <button onClick={toggleTheme} className="px-3.5 py-1.5 rounded-xl bg-[#0E7490] hover:bg-[#0891B2] text-white text-sm font-medium transition-colors">
-                {theme === 'dark' ? 'Вкл' : 'Выкл'}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={theme === 'dark'}
+                onClick={toggleTheme}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  theme === 'dark'
+                    ? 'bg-[#0E7490] dark:bg-[#14B8A6]'
+                    : 'bg-[#CBD5E1] dark:bg-[#243D42]'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
+                    theme === 'dark' ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
               </button>
             </div>
 
@@ -741,7 +772,10 @@ export function App() {
         );
       })()}
 
-      <nav className="shrink-0 z-40 bg-white dark:bg-[#0B1517] border-t border-[#D8ECEE] dark:border-[#243D42] px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] shadow-lg flex items-center">
+      <nav
+        className="shrink-0 z-40 bg-white dark:bg-[#0B1517] border-t border-[#D8ECEE] dark:border-[#243D42] px-4 pt-1.5 shadow-lg flex items-center"
+        style={{ paddingBottom: 'max(8px, calc(env(safe-area-inset-bottom, 0px) - 14px))' }}
+      >
         <div className="w-full max-w-md mx-auto">
         <div
           className={`w-full flex items-center justify-between px-2 transition-all duration-300 ease-in-out ${
@@ -759,7 +793,7 @@ export function App() {
           </button>
           <button
             onClick={() => handleTabChange('train')}
-            className="bg-[#0E7490] hover:bg-[#0891B2] text-white p-3.5 rounded-full shadow-lg transform -translate-y-4 transition-colors"
+            className="bg-[#0E7490] hover:bg-[#0891B2] text-white p-3 rounded-full shadow-lg transition-colors"
           >
             <Play className="w-7 h-7 ml-0.5" />
           </button>
