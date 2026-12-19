@@ -9,6 +9,17 @@ import { StatsView } from './components/StatsView';
 import { FormulaEditor } from './components/FormulaEditor';
 import { Formula } from './types/models';
 import { loadActiveSession, saveActiveSession, commitSessionStatsOnly, syncSessionWithFormulas, type TrainingMode } from './utils/trainingSession';
+import { RussianCatalogView } from './components/RussianCatalogView';
+import { RussianTrainingView } from './components/RussianTrainingView';
+import { RussianStatsView } from './components/RussianStatsView';
+import {
+  loadRussianSession,
+  saveRussianSession,
+  commitRussianSessionStatsOnly,
+  syncRussianSessionWithCards,
+  getEnabledRussianCards,
+  ALL_RUSSIAN_CARDS,
+} from './utils/russianStorage';
 import { exportDatabaseBackup, parseBackupFile, importDatabaseBackup, type BackupData } from './utils/backup';
 
 function readClampedInt(key: string, fallback: number, min: number, max: number): number {
@@ -24,7 +35,21 @@ function readClampedInt(key: string, fallback: number, min: number, max: number)
 }
 
 export function App() {
+  const [subject, setSubject] = useState<'physics' | 'russian'>(() => {
+    try {
+      const saved = localStorage.getItem('app-subject');
+      if (saved === 'physics' || saved === 'russian') return saved;
+    } catch {}
+    return 'physics';
+  });
+
   const [activeTab, setActiveTab] = useState<'formulas' | 'train' | 'stats' | 'settings'>(() => {
+    try {
+      if (localStorage.getItem('app-subject') === 'russian') {
+        const rs = loadRussianSession();
+        return Boolean(rs && !rs.paused && rs.hasProgress) ? 'train' : 'formulas';
+      }
+    } catch {}
     const s = loadActiveSession();
     const hasDraft = Boolean(s?.draft && Object.keys(s.draft.placed).length > 0);
     return Boolean(s && !s.paused && (s.hasProgress || hasDraft)) ? 'train' : 'formulas';
@@ -321,8 +346,59 @@ export function App() {
     setSelectedFolderId(null);
   };
 
+  const handleSubjectChange = (nextSubject: 'physics' | 'russian') => {
+    setSubject(nextSubject);
+    handleEditModeChange(false);
+    setNewFolderSignal(0);
+    try {
+      localStorage.setItem('app-subject', nextSubject);
+    } catch {}
+  };
+
   const handleTabChange = (tab: 'formulas' | 'train' | 'stats' | 'settings') => {
     if (tab === activeTab) return;
+
+    if (subject === 'russian') {
+      if (tab === 'train') {
+        const rs = loadRussianSession();
+        if (rs) {
+          const synced = syncRussianSessionWithCards(
+            rs,
+            getEnabledRussianCards().map((c) => c.id)
+          );
+          if (synced.queue.length === 0) {
+            saveRussianSession(null);
+            setActiveTab(tab);
+            return;
+          }
+          if (synced.paused && synced.hasProgress) {
+            setShowResumeModal(true);
+            return;
+          }
+          saveRussianSession({ ...synced, paused: false });
+        }
+        setActiveTab(tab);
+        return;
+      }
+
+      if (tab === 'settings') {
+        setActiveTab(tab);
+        return;
+      }
+
+      if (activeTab === 'train' || activeTab === 'settings') {
+        const rs = loadRussianSession();
+        if (rs?.hasProgress && !rs.paused) {
+          setPendingLeaveTab(tab);
+          return;
+        } else if (rs && !rs.paused && !rs.hasProgress) {
+          saveRussianSession(null);
+        }
+      }
+
+      setActiveTab(tab);
+      return;
+    }
     if (tab === 'train') {
       const s = loadActiveSession();
       if (s) {
@@ -384,7 +460,7 @@ export function App() {
 
   
 
-  const showCatalogEditBar = activeTab === 'formulas' && isCatalogEditMode;
+  const showCatalogEditBar = subject === 'physics' && activeTab === 'formulas' && isCatalogEditMode;
 
   return (
     <div className="h-full overflow-hidden bg-[#F4F7F8] dark:bg-[#0E1A1C] text-[#102A2E] dark:text-[#E6F4F5] flex flex-col max-w-md mx-auto relative shadow-2xl">
@@ -394,10 +470,12 @@ export function App() {
             <button onClick={() => handleTabChange('settings')} className="p-2 rounded-xl hover:bg-white/10 transition-colors shrink-0">
               <SettingsIcon className="w-6 h-6" />
             </button>
-            <span className="font-semibold text-sm sm:text-base whitespace-nowrap truncate">Физика. Тренажёр</span>
+            <span className="font-semibold text-sm sm:text-base whitespace-nowrap truncate">
+              {subject === 'russian' ? 'Русский. Тренажёр' : 'Физика. Тренажёр'}
+            </span>
           </div>
           <div className="text-xs bg-white/15 px-2.5 py-1 rounded-full font-medium whitespace-nowrap shrink-0 ml-2 min-h-[22px] flex items-center justify-center">
-            {!isDbLoading && `База: ${formulasCount} ф.`}
+            {subject === 'russian' ? `База: ${ALL_RUSSIAN_CARDS.length} сл.` : !isDbLoading && `База: ${formulasCount} ф.`}
           </div>
         </div>
       </header>
@@ -409,20 +487,30 @@ export function App() {
             : 'min-h-0 flex-1 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch] p-4 pb-10'
         }
       >
-        <div key={activeTab} className="w-full h-full animate-screen-enter">
+        <div key={`${subject}-${activeTab}`} className="w-full h-full animate-screen-enter">
         {activeTab === 'formulas' && (
-          <CatalogView
-            isEditMode={isCatalogEditMode}
-            onSetEditMode={handleEditModeChange}
-            selectedFolderId={selectedFolderId}
-            onSelectFolder={setSelectedFolderId}
-            openNewFolderSignal={newFolderSignal}
-            onEditFormula={formula => setFormulaEditor({ formula, folderId: formula.folderId })}
-          />
+          subject === 'russian' ? (
+            <RussianCatalogView />
+          ) : (
+            <CatalogView
+              isEditMode={isCatalogEditMode}
+              onSetEditMode={handleEditModeChange}
+              selectedFolderId={selectedFolderId}
+              onSelectFolder={setSelectedFolderId}
+              openNewFolderSignal={newFolderSignal}
+              onEditFormula={formula => setFormulaEditor({ formula, folderId: formula.folderId })}
+            />
+          )
         )}
 
         {activeTab === 'train' && (
-          isDbLoading ? (
+          subject === 'russian' ? (
+            <RussianTrainingView
+              masteryTarget={masteryTarget}
+              repeatInterval={repeatInterval}
+              onGoToCatalog={() => handleTabChange('formulas')}
+            />
+          ) : isDbLoading ? (
             <div className="w-full h-full" />
           ) : (
             <TrainingView
@@ -437,12 +525,31 @@ export function App() {
         )}
 
         {activeTab === 'stats' && (
-          <StatsView formulas={formulas} folders={folders} masteryTarget={masteryTarget} />
+          subject === 'russian' ? (
+            <RussianStatsView />
+          ) : (
+            <StatsView formulas={formulas} folders={folders} masteryTarget={masteryTarget} />
+          )
         )}
 
         {activeTab === 'settings' && (
           <div className="space-y-4">
             <h2 className="text-xl font-bold">Настройки</h2>
+
+            <div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] flex items-center justify-between gap-3">
+              <label htmlFor="subject-select" className="font-medium">
+                Предмет
+              </label>
+              <select
+                id="subject-select"
+                value={subject}
+                onChange={(e) => handleSubjectChange(e.target.value as 'physics' | 'russian')}
+                className="bg-[#F4F7F8] dark:bg-[#0E1A1C] text-[#102A2E] dark:text-[#E6F4F5] border border-[#D8ECEE] dark:border-[#243D42] rounded-xl px-3 py-1.5 text-sm font-medium focus:outline-none focus:border-[#0E7490] dark:focus:border-[#14B8A6]"
+              >
+                <option value="physics">Физика</option>
+                <option value="russian">Русский язык</option>
+              </select>
+            </div>
 
             <div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] flex items-center justify-between">
               <span className="font-medium">Тёмная тема</span>
@@ -500,6 +607,7 @@ export function App() {
                 </div>
               </div>
 
+              {subject === 'physics' && (
               <div className="border-t border-[#D8ECEE] dark:border-[#243D42] pt-4 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="font-medium text-sm">Режим «Узнать формулу»</div>
@@ -525,6 +633,8 @@ export function App() {
                   />
                 </button>
               </div>
+
+              )}
 
               <div className="border-t border-[#D8ECEE] dark:border-[#243D42] pt-4 flex items-center justify-between gap-3">
                 <div className="min-w-0">
@@ -557,6 +667,7 @@ export function App() {
               </div>
             </div>
 
+            {subject === 'physics' && (
             <div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] space-y-3">
               <div>
                 <h3 className="text-sm font-semibold uppercase tracking-wide text-[#4F6F75] dark:text-[#8FB3B8]">
@@ -608,6 +719,7 @@ export function App() {
                 </p>
               )}
             </div>
+            )}
           </div>
         )}
         </div>
@@ -694,10 +806,18 @@ export function App() {
               <button
                 type="button"
                 onClick={async () => {
-                  const s = loadActiveSession();
-                  if (s) {
-                    await commitSessionStatsOnly(s);
-                    saveActiveSession({ ...s, pendingStats: {}, paused: true });
+                  if (subject === 'russian') {
+                    const rs = loadRussianSession();
+                    if (rs) {
+                      commitRussianSessionStatsOnly(rs);
+                      saveRussianSession({ ...rs, pendingStats: {}, paused: true });
+                    }
+                  } else {
+                    const s = loadActiveSession();
+                    if (s) {
+                      await commitSessionStatsOnly(s);
+                      saveActiveSession({ ...s, pendingStats: {}, paused: true });
+                    }
                   }
                   const target = pendingLeaveTab;
                   setPendingLeaveTab(null);
@@ -714,7 +834,11 @@ export function App() {
               <button
                 type="button"
                 onClick={() => {
-                  saveActiveSession(null);
+                  if (subject === 'russian') {
+                    saveRussianSession(null);
+                  } else {
+                    saveActiveSession(null);
+                  }
                   const target = pendingLeaveTab;
                   setPendingLeaveTab(null);
                   if (target !== 'formulas') {
@@ -740,12 +864,18 @@ export function App() {
       )}
 
       {showResumeModal && (() => {
-        const s = loadActiveSession();
+        const isRu = subject === 'russian';
+        const ruSession = isRu ? loadRussianSession() : null;
+        const ruSynced = ruSession
+          ? syncRussianSessionWithCards(ruSession, getEnabledRussianCards().map(c => c.id))
+          : null;
+        const s = !isRu ? loadActiveSession() : null;
         const synced = s ? syncSessionWithFormulas(s, selectedFormulas.map(f => f.id)) : null;
-        const skippedSet = new Set(synced?.skippedIds ?? []);
-        const activeIds = (synced?.formulaIds ?? []).filter(id => !skippedSet.has(id));
+        const skippedSet = new Set((isRu ? ruSynced?.skippedIds : synced?.skippedIds) ?? []);
+        const activeIds = (isRu ? (ruSynced?.cardIds ?? []) : (synced?.formulaIds ?? [])).filter(id => !skippedSet.has(id));
+        const masteryMap = isRu ? ruSynced?.masteryMap : synced?.masteryMap;
         const total = activeIds.length;
-        const done = synced?.masteryMap ? activeIds.filter(id => (synced.masteryMap[id] || 0) >= masteryTarget).length : 0;
+        const done = masteryMap ? activeIds.filter(id => (masteryMap[id] || 0) >= masteryTarget).length : 0;
         return (
           <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm animate-modal-backdrop flex items-center justify-center p-4">
             <div className="bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 animate-modal-panel">
@@ -757,7 +887,9 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    if (synced) {
+                    if (isRu) {
+                      if (ruSynced) saveRussianSession({ ...ruSynced, paused: false });
+                    } else if (synced) {
                       saveActiveSession({ ...synced, paused: false });
                     }
                     setShowResumeModal(false);
@@ -772,7 +904,11 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    saveActiveSession(null);
+                    if (isRu) {
+                      saveRussianSession(null);
+                    } else {
+                      saveActiveSession(null);
+                    }
                     setShowResumeModal(false);
                     handleEditModeChange(false);
                     setNewFolderSignal(0);
@@ -814,7 +950,7 @@ export function App() {
             }`}
           >
             <BookOpen className="w-6 h-6" />
-            <span className="text-xs font-medium leading-none">Формулы</span>
+            <span className="text-xs font-medium leading-none">{subject === 'russian' ? 'Словарь' : 'Формулы'}</span>
           </button>
           <button
             onClick={() => handleTabChange('train')}

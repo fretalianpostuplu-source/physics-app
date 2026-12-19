@@ -1,0 +1,246 @@
+import { useMemo, useState } from 'react';
+import { Trash2 } from 'lucide-react';
+import { TASK4_CARDS } from '../data/russian/task4';
+import { TASK9_CARDS } from '../data/russian/task9';
+import {
+  ALL_RUSSIAN_CARDS,
+  ALL_STRESS_CATEGORIES,
+  ALL_TASK9_CATEGORIES,
+  type RussianCard,
+  type RussianCategory,
+  loadRussianStats,
+  resetRussianStats,
+  type RussianStats,
+} from '../utils/russianStorage';
+
+interface StatsSectionDef {
+  id: string;
+  title: string;
+  categories: RussianCategory[];
+  cards: RussianCard[];
+}
+
+const STATS_SECTIONS: StatsSectionDef[] = [
+  {
+    id: 'task4',
+    title: 'Задание № 4 · Ударения',
+    categories: ALL_STRESS_CATEGORIES,
+    cards: TASK4_CARDS,
+  },
+  {
+    id: 'task9',
+    title: 'Задание № 9 · Корни',
+    categories: ALL_TASK9_CATEGORIES,
+    cards: TASK9_CARDS,
+  },
+];
+
+export function RussianStatsView() {
+  const [stats, setStats] = useState<RussianStats>(() => loadRussianStats());
+  const [showResetModal, setShowResetModal] = useState(false);
+
+  const summary = useMemo(() => {
+    let seenWords = 0;
+    let totalCorrect = 0;
+    let totalWrong = 0;
+
+    for (const card of ALL_RUSSIAN_CARDS) {
+      const st = stats[card.id];
+      if (st && (st.correct > 0 || st.wrong > 0)) {
+        seenWords += 1;
+        totalCorrect += st.correct;
+        totalWrong += st.wrong;
+      }
+    }
+
+    const totalAttempts = totalCorrect + totalWrong;
+    const accuracy = totalAttempts > 0 ? Math.round((totalCorrect / totalAttempts) * 100) : null;
+
+    return { seenWords, totalCorrect, totalWrong, totalAttempts, accuracy };
+  }, [stats]);
+
+  const sections = useMemo(() => {
+    return STATS_SECTIONS.map((sec) => {
+      const rows = sec.categories.map((category) => {
+        const cards = sec.cards.filter((c) => c.category === category);
+        let seen = 0;
+        let correct = 0;
+        let wrong = 0;
+
+        for (const card of cards) {
+          const st = stats[card.id];
+          if (st && (st.correct > 0 || st.wrong > 0)) {
+            seen += 1;
+            correct += st.correct;
+            wrong += st.wrong;
+          }
+        }
+
+        const attempts = correct + wrong;
+        const accuracy = attempts > 0 ? Math.round((correct / attempts) * 100) : null;
+        const percent = cards.length > 0 ? Math.round((seen / cards.length) * 100) : 0;
+
+        return { category, total: cards.length, seen, correct, wrong, accuracy, percent };
+      });
+      return { ...sec, rows };
+    });
+  }, [stats]);
+
+  const problemWords = useMemo(() => {
+    return ALL_RUSSIAN_CARDS.map((card) => ({ card, stat: stats[card.id] }))
+      .filter((item) => item.stat && item.stat.wrong > 0)
+      .sort((a, b) => (b.stat!.wrong - a.stat!.wrong) || (a.stat!.correct - b.stat!.correct))
+      .slice(0, 15);
+  }, [stats]);
+
+  const handleConfirmReset = () => {
+    resetRussianStats();
+    setStats({});
+    setShowResetModal(false);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42]">
+          <div className="text-xs text-[#4F6F75] dark:text-[#8FB3B8]">Пройдено слов</div>
+          <div className="mt-1 text-2xl font-bold text-[#102A2E] dark:text-[#E6F4F5]">
+            {summary.seenWords}
+            <span className="text-sm font-medium text-[#4F6F75] dark:text-[#8FB3B8]">
+              {' '}
+              / {ALL_RUSSIAN_CARDS.length}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42]">
+          <div className="text-xs text-[#4F6F75] dark:text-[#8FB3B8]">Точность</div>
+          <div className="mt-1 text-2xl font-bold text-[#0E7490] dark:text-[#14B8A6]">
+            {summary.accuracy !== null ? `${summary.accuracy}%` : '—'}
+          </div>
+        </div>
+      </div>
+
+      {sections.map((sec) => (
+        <div
+          key={sec.id}
+          className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] space-y-3"
+        >
+          <h3 className="text-base font-bold text-[#102A2E] dark:text-[#E6F4F5]">
+            {sec.title}
+          </h3>
+
+          <div className="space-y-2.5">
+            {sec.rows.map((row) => (
+              <div
+                key={row.category}
+                className="p-3 rounded-xl bg-[#F4F7F8] dark:bg-[#0E1A1C] border border-[#D8ECEE]/80 dark:border-[#243D42]/80 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-sm text-[#102A2E] dark:text-[#E6F4F5] truncate">
+                    {row.category}
+                  </span>
+                  <span className="text-xs text-[#4F6F75] dark:text-[#8FB3B8] whitespace-nowrap shrink-0">
+                    Изучено: {row.seen} / {row.total}
+                  </span>
+                </div>
+
+                <div className="w-full h-2 rounded-full bg-[#E2EEF0] dark:bg-[#162629] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#0E7490] dark:bg-[#14B8A6] transition-all duration-300"
+                    style={{ width: `${row.percent}%` }}
+                  />
+                </div>
+
+                {row.accuracy !== null && (
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-[#0E7490] dark:text-[#14B8A6] font-medium">
+                      Точность: {row.accuracy}%
+                    </span>
+                    <span className="text-[#4F6F75] dark:text-[#8FB3B8] whitespace-nowrap shrink-0">
+                      ✓ {row.correct} · ✗ {row.wrong}
+                    </span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+
+      {problemWords.length > 0 && (
+        <div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] space-y-3">
+          <h3 className="text-base font-bold text-[#102A2E] dark:text-[#E6F4F5]">
+            Проблемные слова
+          </h3>
+          <div className="divide-y divide-[#D8ECEE]/60 dark:divide-[#243D42]/60">
+            {problemWords.map(({ card, stat }) => {
+              const label = card.type === 'stress' ? card.raw : card.displayWord;
+              return (
+                <div
+                  key={card.id}
+                  className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-sm"
+                >
+                  <div className="min-w-0 truncate text-[#102A2E] dark:text-[#E6F4F5]">
+                    <span className="font-medium">{label}</span>
+                    {card.hint && (
+                      <span className="ml-1.5 text-xs text-[#4F6F75] dark:text-[#8FB3B8]">
+                        ({card.hint})
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 text-xs font-medium whitespace-nowrap shrink-0">
+                    <span className="text-emerald-600 dark:text-emerald-400">
+                      ✓ {stat!.correct}
+                    </span>
+                    <span className="text-red-500 dark:text-red-400">✗ {stat!.wrong}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {summary.totalAttempts > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowResetModal(true)}
+          className="w-full py-2.5 px-4 rounded-xl border border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10 text-sm font-medium flex items-center justify-center gap-2 transition-colors"
+        >
+          <Trash2 className="w-4 h-4" />
+          <span>Сбросить статистику</span>
+        </button>
+      )}
+
+      {showResetModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm animate-modal-backdrop flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#162629] border border-[#D8ECEE] dark:border-[#243D42] rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4 animate-modal-panel">
+            <h3 className="text-lg font-bold text-[#102A2E] dark:text-[#E6F4F5] text-center">
+              Сбросить статистику?
+            </h3>
+            <p className="text-sm text-[#4F6F75] dark:text-[#8FB3B8] text-center">
+              Вся накопленная статистика по русскому языку будет удалена. Статистика по физике не затронется.
+            </p>
+            <div className="flex flex-col gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={handleConfirmReset}
+                className="w-full bg-red-600 hover:bg-red-700 text-white py-2.5 px-4 rounded-xl font-medium text-sm transition-colors"
+              >
+                Сбросить
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowResetModal(false)}
+                className="w-full py-2.5 rounded-xl border border-[#D8ECEE] dark:border-[#2C484E] text-[#4F6F75] dark:text-[#8FB3B8] text-sm font-medium transition-colors hover:bg-[#EDF6F7] dark:hover:bg-[#1B2E32]"
+              >
+                Отмена
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

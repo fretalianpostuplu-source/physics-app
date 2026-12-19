@@ -1,39 +1,77 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import type { StressCard as StressCardData } from '../data/russian/task4';
 
 interface StressCardProps {
   card: StressCardData;
+  status: 'idle' | 'correct' | 'wrong';
+  revealed?: boolean;
   onAnswer: (isCorrect: boolean) => void;
 }
 
-export const StressCard: React.FC<StressCardProps> = ({ card, onAnswer }) => {
+function getWordSizeClasses(length: number): { text: string; padX: string } {
+  if (length <= 8) return { text: 'text-[30px] tracking-[0.02em]', padX: 'px-[2px]' };
+  if (length <= 10) return { text: 'text-[26px] tracking-[0.01em]', padX: 'px-[1.5px]' };
+  if (length <= 12) return { text: 'text-[22px] tracking-normal', padX: 'px-[1px]' };
+  if (length <= 14) return { text: 'text-[19px] tracking-normal', padX: 'px-[1px]' };
+  return { text: 'text-[17px] tracking-normal', padX: 'px-[0.5px]' };
+}
+
+export function StressCard({ card, status, revealed = false, onAnswer }: StressCardProps) {
   const [dragging, setDragging] = useState(false);
   const [dragPos, setDragPos] = useState({ x: 0, y: 0 });
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const wordRef = useRef<HTMLDivElement | null>(null);
 
-  // Сброс состояния при переходе к следующему слову
   useEffect(() => {
     setDragging(false);
     setHoveredIndex(null);
     setSelectedIndex(null);
   }, [card.id]);
 
-  const isAnswered = selectedIndex !== null;
-  const isCorrect = selectedIndex === card.stressIndex;
+  const isAnswered = status !== 'idle' || revealed;
+  const isCorrect = status === 'correct';
   const displayWord = isAnswered ? card.answerWord : card.promptWord;
+  const { text: wordTextClass, padX } = getWordSizeClasses(displayWord.length);
 
   const getTouchOffset = (pointerType: string) => (pointerType === 'touch' ? -44 : 0);
 
   const findVowelUnderPoint = (x: number, y: number): number | null => {
-    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-vowel-index]');
-    if (!el) return null;
-    const raw = el.dataset.vowelIndex;
-    return raw !== undefined ? Number(raw) : null;
+    const direct = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-vowel-index]');
+    if (direct?.dataset.vowelIndex !== undefined) {
+      return Number(direct.dataset.vowelIndex);
+    }
+
+    const container = wordRef.current;
+    if (!container) return null;
+
+    const vowels = container.querySelectorAll<HTMLElement>('[data-vowel-index]');
+    let bestIdx: number | null = null;
+    let bestDist = Infinity;
+
+    for (const el of vowels) {
+      const rect = el.getBoundingClientRect();
+      if (
+        x >= rect.left - 6 &&
+        x <= rect.right + 6 &&
+        y >= rect.top - 22 &&
+        y <= rect.bottom + 22
+      ) {
+        const cx = (rect.left + rect.right) / 2;
+        const dist = Math.abs(x - cx);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = Number(el.dataset.vowelIndex);
+        }
+      }
+    }
+    return bestIdx;
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (isAnswered) return;
+    e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
 
     const targetY = e.clientY + getTouchOffset(e.pointerType);
@@ -42,8 +80,9 @@ export const StressCard: React.FC<StressCardProps> = ({ card, onAnswer }) => {
     setHoveredIndex(findVowelUnderPoint(e.clientX, targetY));
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (!dragging) return;
+    e.preventDefault();
 
     const targetY = e.clientY + getTouchOffset(e.pointerType);
     setDragPos({ x: e.clientX, y: targetY });
@@ -54,7 +93,7 @@ export const StressCard: React.FC<StressCardProps> = ({ card, onAnswer }) => {
     if (!dragging) return;
     setDragging(false);
 
-    if (hoveredIndex !== null) {
+    if (hoveredIndex !== null && !isAnswered) {
       setSelectedIndex(hoveredIndex);
       onAnswer(hoveredIndex === card.stressIndex);
     }
@@ -62,148 +101,105 @@ export const StressCard: React.FC<StressCardProps> = ({ card, onAnswer }) => {
   };
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: '24px',
-        padding: '24px 16px',
-        userSelect: 'none',
-        WebkitUserSelect: 'none',
-      }}
-    >
-      {/* Категория (приглушённо) */}
-      <div style={{ fontSize: '0.85rem', opacity: 0.55 }}>{card.category}</div>
+    <div className="flex-1 flex flex-col items-center justify-center gap-6 py-2 select-none">
+      {/* Слово строго в одну строчку */}
+      <div className="w-full flex flex-col items-center gap-1.5">
+        <div
+          ref={wordRef}
+          className={`flex flex-nowrap items-baseline justify-center whitespace-nowrap font-medium leading-none text-[#102A2E] dark:text-[#E6F4F5] ${wordTextClass}`}
+        >
+          {[...displayWord].map((char, idx) => {
+            const isVowel = card.vowelIndices.includes(idx);
+            const isHovered = dragging && hoveredIndex === idx;
+            const isRightLetter = isAnswered && idx === card.stressIndex;
+            const isWrongChoice =
+              isAnswered && !revealed && idx === selectedIndex && !isCorrect;
 
-      {/* Слово по буквам */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'center',
-          fontSize: 'clamp(1.75rem, 7vw, 2.5rem)',
-          fontWeight: 500,
-          letterSpacing: '0.04em',
-          lineHeight: 1.4,
-        }}
-      >
-        {[...displayWord].map((char, idx) => {
-          const isVowel = card.vowelIndices.includes(idx);
-          const isHovered = dragging && hoveredIndex === idx;
-          const isRightLetter = isAnswered && idx === card.stressIndex;
-          const isWrongChoice = isAnswered && idx === selectedIndex && !isCorrect;
+            let letterClass = 'text-inherit';
+            if (isRightLetter) {
+              letterClass = 'text-emerald-600 dark:text-emerald-400 font-bold';
+            } else if (isWrongChoice) {
+              letterClass = 'text-red-500 dark:text-red-400 font-semibold';
+            }
 
-          let color = 'inherit';
-          if (isRightLetter) color = '#4caf7d';
-          if (isWrongChoice) color = '#d96b6b';
+            const hoverBg = isHovered
+              ? 'bg-[#0E7490]/15 dark:bg-[#14B8A6]/20 text-[#0E7490] dark:text-[#14B8A6]'
+              : 'bg-transparent';
 
-          return (
-            <span
-              key={idx}
-              {...(isVowel ? { 'data-vowel-index': idx } : {})}
-              style={{
-                position: 'relative',
-                display: 'inline-flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                padding: '6px 2px',
-                borderRadius: '6px',
-                color,
-                backgroundColor: isHovered ? 'rgba(128, 128, 128, 0.22)' : 'transparent',
-                transition: 'background-color 0.12s ease, color 0.15s ease',
-              }}
-            >
-              {/* Знак ударения над буквой при наведении или после ответа */}
+            return (
               <span
-                style={{
-                  position: 'absolute',
-                  top: '-10px',
-                  fontSize: '0.75em',
-                  lineHeight: 1,
-                  opacity: isHovered || isRightLetter || isWrongChoice ? 1 : 0,
-                  pointerEvents: 'none',
-                }}
+                key={idx}
+                {...(isVowel ? { 'data-vowel-index': idx } : {})}
+                className={`relative inline-flex flex-col items-center py-2 rounded-md transition-colors duration-100 ${padX} ${letterClass} ${hoverBg}`}
               >
-                ´
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute -top-2 text-[0.72em] leading-none transition-opacity duration-100 ${
+                    isHovered || isRightLetter || isWrongChoice ? 'opacity-100' : 'opacity-0'
+                  }`}
+                >
+                  ´
+                </span>
+                {isRightLetter ? char.toUpperCase() : char}
               </span>
-              {isRightLetter ? char.toUpperCase() : char}
-            </span>
-          );
-        })}
+            );
+          })}
+        </div>
+
+        {card.hint && (
+          <div className="text-sm text-[#4F6F75] dark:text-[#8FB3B8]">
+            ({card.hint})
+          </div>
+        )}
       </div>
 
-      {/* Пояснение для омографов (например, "о книге" / "посла из страны") */}
-      {card.hint && (
-        <div style={{ fontSize: '0.95rem', opacity: 0.7, marginTop: '-12px' }}>
-          ({card.hint})
-        </div>
-      )}
-
-      {/* Док с перетаскиваемой плиткой ударения */}
-      <div style={{ minHeight: '64px', display: 'flex', alignItems: 'center' }}>
+      {/* Плитка ударения */}
+      <div className="min-h-[60px] flex items-center justify-center">
         {!isAnswered ? (
           <div
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            style={{
-              width: '56px',
-              height: '56px',
-              borderRadius: '12px',
-              border: '1.5px solid rgba(128, 128, 128, 0.45)',
-              backgroundColor: 'rgba(128, 128, 128, 0.12)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '2rem',
-              cursor: dragging ? 'grabbing' : 'grab',
-              touchAction: 'none',
-              opacity: dragging ? 0.25 : 1,
-            }}
+            className={`w-14 h-14 rounded-xl border-[1.5px] border-[#C5E2E6] dark:border-[#2C484E] bg-[#F2F9FA] dark:bg-[#1B2E32] text-[#102A2E] dark:text-[#E6F4F5] flex items-center justify-center text-3xl touch-none select-none shadow-sm transition-opacity ${
+              dragging ? 'opacity-25 cursor-grabbing' : 'opacity-100 cursor-grab'
+            }`}
             aria-label="Перетащите ударение на нужную гласную"
           >
             ´
           </div>
         ) : (
           <div
-            style={{
-              fontSize: '0.95rem',
-              fontWeight: 500,
-              color: isCorrect ? '#4caf7d' : '#d96b6b',
-            }}
+            className={`text-sm font-medium text-center ${
+              isCorrect
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-red-500 dark:text-red-400'
+            }`}
           >
-            {isCorrect ? 'Верно' : 'Ошибка — правильное ударение выделено выше'}
+            {isCorrect
+              ? 'Верно'
+              : revealed
+                ? 'Слово пропущено'
+                : 'Ошибка — правильное ударение выделено выше'}
           </div>
         )}
       </div>
 
-      {/* Плавающая копия плитки во время перетаскивания */}
-      {dragging && (
-        <div
-          style={{
-            position: 'fixed',
-            left: dragPos.x,
-            top: dragPos.y,
-            transform: 'translate(-50%, -50%)',
-            width: '52px',
-            height: '52px',
-            borderRadius: '12px',
-            border: '1.5px solid rgba(128, 128, 128, 0.65)',
-            backgroundColor: 'rgba(128, 128, 128, 0.25)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: '2rem',
-            pointerEvents: 'none',
-            zIndex: 1000,
-          }}
-        >
-          ´
-        </div>
-      )}
+      {/* Плавающая плитка через портал (чтобы CSS-анимации карточки не сбивали координаты) */}
+      {dragging &&
+        createPortal(
+          <div
+            className="fixed pointer-events-none z-50 w-13 h-13 rounded-xl border-[1.5px] border-[#0E7490] dark:border-[#14B8A6] bg-[#F2F9FA] dark:bg-[#1B2E32] text-[#102A2E] dark:text-[#E6F4F5] flex items-center justify-center text-3xl shadow-lg opacity-95"
+            style={{
+              left: dragPos.x,
+              top: dragPos.y,
+              transform: 'translate(-50%, -50%) scale(1.06)',
+            }}
+          >
+            ´
+          </div>,
+          document.body
+        )}
     </div>
   );
-};
+}
