@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Folder, Check, Minus } from 'lucide-react';
 import { TASK4_CARDS } from '../data/russian/task4';
+import { TASK5_CARDS } from '../data/russian/task5';
 import { TASK9_CARDS } from '../data/russian/task9';
+import { TASK15_CARDS } from '../data/russian/task15';
 import {
   ALL_STRESS_CATEGORIES,
+  ALL_TASK5_CATEGORIES,
   ALL_TASK9_CATEGORIES,
+  ALL_TASK15_CATEGORIES,
   type RussianCard,
   type RussianCategory,
   loadEnabledCategories,
@@ -29,11 +33,25 @@ const TASK_FOLDERS: TaskFolderDef[] = [
     cards: TASK4_CARDS,
   },
   {
+    id: 'task5',
+    title: 'Задание № 5',
+    subtitle: 'Паронимы',
+    categories: ALL_TASK5_CATEGORIES,
+    cards: TASK5_CARDS,
+  },
+  {
     id: 'task9',
     title: 'Задание № 9',
     subtitle: 'Правописание корней',
     categories: ALL_TASK9_CATEGORIES,
     cards: TASK9_CARDS,
+  },
+  {
+    id: 'task15',
+    title: 'Задание № 15',
+    subtitle: 'Н и НН в суффиксах',
+    categories: ALL_TASK15_CATEGORIES,
+    cards: TASK15_CARDS,
   },
 ];
 
@@ -248,17 +266,30 @@ export function RussianCatalogView() {
                                 {cards.map((card) => {
                                   const st = stats[card.id];
                                   const label =
-                                    card.type === 'stress' ? card.raw : card.displayWord;
+                                    card.type === 'stress'
+                                      ? card.raw
+                                      : card.type === 'gap'
+                                        ? card.displayWord
+                                        : card.displayLabel;
+                                  const hint = card.type === 'paronym' ? undefined : card.hint;
+                                  const allowWrap =
+                                    card.type === 'paronym' ||
+                                    (card.type === 'gap' && card.task === 15);
+
                                   return (
                                     <div
                                       key={card.id}
                                       className="px-3.5 py-2 flex items-center justify-between gap-2 text-sm"
                                     >
-                                      <div className="min-w-0 truncate text-[#102A2E] dark:text-[#E6F4F5]">
+                                      <div
+                                        className={`min-w-0 text-[#102A2E] dark:text-[#E6F4F5] ${
+                                          allowWrap ? 'leading-snug' : 'truncate'
+                                        }`}
+                                      >
                                         <span>{label}</span>
-                                        {card.hint && (
+                                        {hint && (
                                           <span className="ml-1.5 text-xs text-[#4F6F75] dark:text-[#8FB3B8]">
-                                            ({card.hint})
+                                            ({hint})
                                           </span>
                                         )}
                                       </div>

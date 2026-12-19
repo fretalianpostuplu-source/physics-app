@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { StressCard } from './StressCard';
 import { GapCard } from './GapCard';
+import { ParonymCard } from './ParonymCard';
 import {
   type ActiveRussianSession,
   type RussianCard,
@@ -29,6 +30,15 @@ function buildMasteryRecord(cards: RussianCard[]): MasteryRecord {
     rec[c.id] = 0;
   }
   return rec;
+}
+
+function shuffleList<T>(items: T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
 }
 
 export function RussianTrainingView({
@@ -111,6 +121,7 @@ export function RussianTrainingView({
   const [cardPhase, setCardPhase] = useState<CardPhase>('idle');
   const [status, setStatus] = useState<CheckStatus>('idle');
   const [placedGaps, setPlacedGaps] = useState<Record<number, string>>({});
+  const [placedParonyms, setPlacedParonyms] = useState<Record<number, string>>({});
 
   const nextTimerRef = useRef<number | null>(null);
   const leaveTimerRef = useRef<number | null>(null);
@@ -188,6 +199,7 @@ export function RussianTrainingView({
       setStatus('idle');
       setRevealedBySkip(false);
       setPlacedGaps({});
+      setPlacedParonyms({});
       setRoundKey((k) => k + 1);
     }
 
@@ -202,6 +214,14 @@ export function RussianTrainingView({
     () => (currentId ? cardById.get(currentId) ?? null : null),
     [currentId, cardById]
   );
+
+  // Для длинных рядов паронимов берём до 3 случайных слов на раунд
+  const paronymRound = useMemo(() => {
+    if (!currentCard || currentCard.type !== 'paronym') return null;
+    const slots = shuffleList(currentCard.items).slice(0, 3);
+    const tiles = shuffleList(slots.map((item) => item.word));
+    return { slots, tiles };
+  }, [currentCard, roundKey]);
 
   const activeTotal = Math.max(0, cards.length - skippedIds.length);
   const doneCount = cards.filter(
@@ -234,6 +254,7 @@ export function RussianTrainingView({
         setStatus('idle');
         setRevealedBySkip(false);
         setPlacedGaps({});
+        setPlacedParonyms({});
 
         let nextQueue: string[];
         let currentSkipped = skippedIdsRef.current;
@@ -335,15 +356,24 @@ export function RussianTrainingView({
     [currentId, status, cardPhase, masteryTarget, writeSession, advanceQueueWithAnimation]
   );
 
-  const handleGapSubmit = useCallback(() => {
-    if (!currentCard || currentCard.type !== 'gap' || status !== 'idle' || cardPhase !== 'idle') {
+  const handleSubmit = useCallback(() => {
+    if (!currentCard || status !== 'idle' || cardPhase !== 'idle') return;
+
+    if (currentCard.type === 'gap') {
+      const isCorrect = currentCard.answers.every(
+        (ans, idx) => placedGaps[idx] === ans
+      );
+      handleAnswer(isCorrect);
       return;
     }
-    const isCorrect = currentCard.answers.every(
-      (ans, idx) => placedGaps[idx] === ans
-    );
-    handleAnswer(isCorrect);
-  }, [currentCard, placedGaps, status, cardPhase, handleAnswer]);
+
+    if (currentCard.type === 'paronym' && paronymRound) {
+      const isCorrect = paronymRound.slots.every(
+        (item, idx) => placedParonyms[idx] === item.word
+      );
+      handleAnswer(isCorrect);
+    }
+  }, [currentCard, paronymRound, placedGaps, placedParonyms, status, cardPhase, handleAnswer]);
 
   const handleSkip = useCallback(() => {
     if (!currentId || status !== 'idle' || cardPhase !== 'idle') return;
@@ -396,6 +426,7 @@ export function RussianTrainingView({
     setRevealedBySkip(false);
     setStatus('idle');
     setPlacedGaps({});
+    setPlacedParonyms({});
     skippedIdsRef.current = [];
     setSkippedIds([]);
 
@@ -465,10 +496,17 @@ export function RussianTrainingView({
     );
   }
 
-  const allGapsFilled =
-    currentCard.type === 'gap' &&
-    currentCard.answers.length > 0 &&
-    currentCard.answers.every((_, idx) => Boolean(placedGaps[idx]));
+  const canSubmit =
+    currentCard.type === 'gap'
+      ? currentCard.answers.length > 0 &&
+        currentCard.answers.every((_, idx) => Boolean(placedGaps[idx]))
+      : currentCard.type === 'paronym' && paronymRound
+        ? paronymRound.slots.length > 0 &&
+          paronymRound.slots.every((_, idx) => Boolean(placedParonyms[idx]))
+        : false;
+
+  const needsSubmitButton =
+    currentCard.type === 'gap' || currentCard.type === 'paronym';
 
   const showDeckUnderlay =
     deckSize > 1 || (masteryMap[currentCard.id] ?? 0) < masteryTarget;
@@ -498,11 +536,27 @@ export function RussianTrainingView({
         ? 'border-2 border-emerald-500 ring-2 ring-emerald-500/25'
         : 'border border-[#D8ECEE] dark:border-[#243D42]';
 
-  const taskLabel = currentCard.type === 'gap' ? 'Задание № 9' : 'Задание № 4';
+  const taskLabel =
+    currentCard.type === 'gap'
+      ? currentCard.task === 15
+        ? 'Задание № 15'
+        : 'Задание № 9'
+      : currentCard.type === 'paronym'
+        ? 'Задание № 5'
+        : 'Задание № 4';
+
+  const footerHint =
+    currentCard.type === 'gap'
+      ? currentCard.task === 15
+        ? 'Перетащите Н или НН в пропуск'
+        : 'Перетащите букву в пропуск'
+      : currentCard.type === 'paronym'
+        ? 'Перетащите паронимы к значениям'
+        : 'Перетащите ´ на гласную';
 
   return (
     <div className="w-full h-full px-4 pt-3 pb-3 flex flex-col justify-between overflow-hidden overscroll-none select-none touch-none">
-      <div className="pt-2">
+      <div className="pt-1 shrink-0">
         <div className="text-left text-sm font-medium mb-1.5 text-[#4F6F75] dark:text-[#8FB3B8]">
           {doneCount} / {activeTotal}
         </div>
@@ -517,8 +571,8 @@ export function RussianTrainingView({
         </div>
       </div>
 
-      <div className="flex-1 flex items-center justify-center my-2">
-        <div className="relative w-full max-w-[340px]">
+      <div className="flex-1 flex items-center justify-center my-2 min-h-0">
+        <div className="relative w-full max-w-[340px] max-h-full flex flex-col">
           {showDeckUnderlay && (
             <div
               aria-hidden="true"
@@ -534,11 +588,11 @@ export function RussianTrainingView({
             />
           )}
 
-          <div className="relative z-10 isolate" style={deckMotionStyle}>
+          <div className="relative z-10 isolate max-h-full flex flex-col" style={deckMotionStyle}>
             <div
-              className={`relative w-full min-h-[340px] rounded-3xl bg-white dark:bg-[#162629] ${cardBorderClass} p-4 flex flex-col justify-between transition-colors`}
+              className={`relative w-full ${currentCard.type === 'paronym' ? 'min-h-[300px] px-3.5 py-3' : 'min-h-[340px] p-4'} max-h-full rounded-3xl bg-white dark:bg-[#162629] ${cardBorderClass} flex flex-col justify-between transition-colors`}
             >
-              <div className="text-center text-xs font-medium uppercase tracking-wider text-[#4F6F75] dark:text-[#8FB3B8]">
+              <div className="shrink-0 text-center text-xs font-medium uppercase tracking-wider text-[#4F6F75] dark:text-[#8FB3B8]">
                 {taskLabel} · {currentCard.category}
               </div>
 
@@ -550,7 +604,7 @@ export function RussianTrainingView({
                   revealed={revealedBySkip}
                   onAnswer={handleAnswer}
                 />
-              ) : (
+              ) : currentCard.type === 'gap' ? (
                 <GapCard
                   key={`${currentCard.id}-${roundKey}`}
                   card={currentCard}
@@ -559,15 +613,22 @@ export function RussianTrainingView({
                   status={status}
                   revealed={revealedBySkip}
                 />
-              )}
+              ) : paronymRound ? (
+                <ParonymCard
+                  key={`${currentCard.id}-${roundKey}`}
+                  cardId={`${currentCard.id}-${roundKey}`}
+                  slots={paronymRound.slots}
+                  tiles={paronymRound.tiles}
+                  placed={placedParonyms}
+                  onChangePlaced={setPlacedParonyms}
+                  status={status}
+                  revealed={revealedBySkip}
+                />
+              ) : null}
 
-              <div className="flex items-center justify-between gap-2 min-h-[20px]">
+              <div className="shrink-0 flex items-center justify-between gap-2 min-h-[20px]">
                 <span className="text-xs text-[#4F6F75] dark:text-[#8FB3B8]">
-                  {status === 'idle'
-                    ? currentCard.type === 'gap'
-                      ? 'Перетащите букву в пропуск'
-                      : 'Перетащите ´ на гласную'
-                    : ''}
+                  {status === 'idle' ? footerHint : ''}
                 </span>
                 <div className="flex gap-1.5 shrink-0">
                   {Array.from({ length: masteryTarget }, (_, i) => {
@@ -588,7 +649,7 @@ export function RussianTrainingView({
         </div>
       </div>
 
-      <div className="pt-2 pb-1 flex justify-center">
+      <div className="shrink-0 pt-2 pb-1 flex justify-center">
         {status === 'wrong' ? (
           <button
             onClick={goNext}
@@ -597,7 +658,7 @@ export function RussianTrainingView({
           >
             Дальше
           </button>
-        ) : currentCard.type === 'gap' ? (
+        ) : needsSubmitButton ? (
           <div className="grid grid-cols-2 gap-3 w-full max-w-[340px]">
             <button
               onClick={handleSkip}
@@ -607,8 +668,8 @@ export function RussianTrainingView({
               Пропустить
             </button>
             <button
-              onClick={handleGapSubmit}
-              disabled={!allGapsFilled || status !== 'idle' || cardPhase !== 'idle'}
+              onClick={handleSubmit}
+              disabled={!canSubmit || status !== 'idle' || cardPhase !== 'idle'}
               className="py-2.5 rounded-xl bg-[#0E7490] text-white text-sm font-medium transition-colors hover:bg-[#0891B2] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Ответить

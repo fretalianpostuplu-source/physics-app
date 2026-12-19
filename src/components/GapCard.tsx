@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { TASK9_VOWELS, type GapCardData } from '../data/russian/task9';
+import { TASK9_VOWELS, type GapSegment } from '../data/russian/task9';
+import { TASK15_TILES } from '../data/russian/task15';
+import type { AnyGapCard } from '../utils/russianStorage';
 
 interface GapCardProps {
-  card: GapCardData;
+  card: AnyGapCard;
   placed: Record<number, string>;
   onChangePlaced: (
     updater: (prev: Record<number, string>) => Record<number, string>
@@ -22,10 +24,76 @@ interface DragState {
   y: number;
 }
 
-function getWordSizing(card: GapCardData): {
+function splitIntoWordChunks(segments: GapSegment[]): GapSegment[][] {
+  const chunks: GapSegment[][] = [[]];
+
+  for (const seg of segments) {
+    if (seg.type === 'gap') {
+      chunks[chunks.length - 1].push(seg);
+    } else {
+      const parts = seg.text.split(' ');
+      parts.forEach((part, idx) => {
+        if (idx > 0) {
+          chunks.push([]);
+        }
+        if (part.length > 0) {
+          chunks[chunks.length - 1].push({ type: 'text', text: part });
+        }
+      });
+    }
+  }
+
+  return chunks.filter((chunk) => chunk.length > 0);
+}
+
+function getWordSizing(
+  card: AnyGapCard,
+  isMultiWordPhrase: boolean
+): {
   textClass: string;
   slotClass: string;
 } {
+  if (card.task === 15) {
+    if (isMultiWordPhrase) {
+      if (card.answerWord.length > 36) {
+        return {
+          textClass: 'text-[16px]',
+          slotClass: 'w-[34px] h-[26px] text-[14px] mx-[1px]',
+        };
+      }
+      return {
+        textClass: 'text-[19px]',
+        slotClass: 'w-[38px] h-[28px] text-[15px] mx-[1.5px]',
+      };
+    }
+
+    const textLen = card.answerWord.length - card.answers.join('').length;
+    const visualLen = textLen + card.answers.length * 2.4;
+
+    if (visualLen <= 10) {
+      return {
+        textClass: 'text-[24px]',
+        slotClass: 'w-[42px] h-[34px] text-[18px] mx-[2px]',
+      };
+    }
+    if (visualLen <= 14) {
+      return {
+        textClass: 'text-[20px]',
+        slotClass: 'w-[38px] h-[30px] text-[16px] mx-[1.5px]',
+      };
+    }
+    if (visualLen <= 18) {
+      return {
+        textClass: 'text-[18px]',
+        slotClass: 'w-[36px] h-[28px] text-[15px] mx-[1px]',
+      };
+    }
+    return {
+      textClass: 'text-[16px]',
+      slotClass: 'w-[34px] h-[26px] text-[14px] mx-[1px]',
+    };
+  }
+
   const textLen = card.answerWord.length - card.answers.length;
   const visualLen = textLen + card.answers.length * 1.9;
 
@@ -75,8 +143,11 @@ export function GapCard({
   const [dragging, setDragging] = useState<DragState | null>(null);
   const [hoveredGap, setHoveredGap] = useState<number | null>(null);
 
+  const isTask15 = card.task === 15;
   const isLocked = status !== 'idle' || revealed;
-  const { textClass, slotClass } = getWordSizing(card);
+  const isMultiWordPhrase = card.answerWord.includes(' ') && card.answerWord.length > 13;
+  const { textClass, slotClass } = getWordSizing(card, isMultiWordPhrase);
+  const tileOptions = isTask15 ? TASK15_TILES : TASK9_VOWELS;
 
   const findGapAt = (x: number, y: number): number | null => {
     const container = wordRef.current;
@@ -89,8 +160,8 @@ export function GapCard({
     for (const slot of slots) {
       const rect = slot.getBoundingClientRect();
       if (
-        x >= rect.left - 10 &&
-        x <= rect.right + 10 &&
+        x >= rect.left - 12 &&
+        x <= rect.right + 12 &&
         y >= rect.top - 18 &&
         y <= rect.bottom + 18
       ) {
@@ -216,66 +287,86 @@ export function GapCard({
     setHoveredGap(findGapAt(e.clientX, e.clientY + offsetY));
   };
 
+  const renderSegment = (seg: GapSegment, key: string) => {
+    if (seg.type === 'text') {
+      return (
+        <span key={key} className="whitespace-pre">
+          {seg.text}
+        </span>
+      );
+    }
+
+    const placedLetter = placed[seg.gapIndex];
+    const isDraggedAway =
+      dragging !== null && dragging.fromGapIndex === seg.gapIndex;
+    const visibleLetter = isDraggedAway ? undefined : placedLetter;
+    const isHovered = dragging !== null && hoveredGap === seg.gapIndex;
+
+    let slotStyle =
+      'inline-flex items-center justify-center shrink-0 rounded-lg border-[1.5px] font-semibold transition-colors touch-none select-none ';
+
+    if (status === 'correct') {
+      slotStyle +=
+        'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300';
+    } else if (status === 'wrong' || revealed) {
+      const isSlotRight = !revealed && placedLetter === seg.answer;
+      slotStyle += isSlotRight
+        ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+        : 'border-red-500 bg-red-500/15 text-red-600 dark:text-red-400';
+    } else if (isHovered) {
+      slotStyle +=
+        'border-[#0E7490] dark:border-[#14B8A6] bg-[#0E7490]/15 dark:bg-[#14B8A6]/20 text-[#0E7490] dark:text-[#14B8A6]';
+    } else if (visibleLetter) {
+      slotStyle +=
+        'border-[#89B0B7] dark:border-[#3A5D64] bg-[#F2F9FA] dark:bg-[#1B2E32] text-[#102A2E] dark:text-[#E6F4F5] cursor-grab';
+    } else {
+      slotStyle +=
+        'border-[#6C8C92] dark:border-[#3A5960] bg-transparent';
+    }
+
+    return (
+      <div
+        key={key}
+        data-gap-index={seg.gapIndex}
+        className={`${slotClass} ${slotStyle}`}
+        onPointerDown={(e) => {
+          if (!placedLetter) return;
+          startDrag(e, placedLetter, seg.gapIndex);
+        }}
+      >
+        {revealed ? seg.answer : (visibleLetter ?? '')}
+      </div>
+    );
+  };
+
   return (
-    <div className="flex-1 flex flex-col items-center justify-center gap-5 py-2 select-none">
-      {/* Слово со слотами строго в одну строчку */}
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-5 py-2 select-none">
+      {/* Слово (в одну строку) или фраза (аккуратный перенос между словами) */}
       <div className="w-full flex flex-col items-center gap-1.5">
-        <div
-          ref={wordRef}
-          className={`flex flex-nowrap items-center justify-center whitespace-nowrap font-medium leading-none text-[#102A2E] dark:text-[#E6F4F5] ${textClass}`}
-        >
-          {card.segments.map((seg, idx) => {
-            if (seg.type === 'text') {
-              return (
-                <span key={`t-${idx}`} className="whitespace-pre">
-                  {seg.text}
-                </span>
-              );
-            }
-
-            const placedLetter = placed[seg.gapIndex];
-            const isDraggedAway =
-              dragging !== null && dragging.fromGapIndex === seg.gapIndex;
-            const visibleLetter = isDraggedAway ? undefined : placedLetter;
-            const isHovered = dragging !== null && hoveredGap === seg.gapIndex;
-
-            let slotStyle =
-              'inline-flex items-center justify-center shrink-0 rounded-lg border-[1.5px] font-semibold transition-colors touch-none select-none ';
-
-            if (status === 'correct') {
-              slotStyle +=
-                'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300';
-            } else if (status === 'wrong' || revealed) {
-              const isSlotRight = !revealed && placedLetter === seg.answer;
-              slotStyle += isSlotRight
-                ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                : 'border-red-500 bg-red-500/15 text-red-600 dark:text-red-400';
-            } else if (isHovered) {
-              slotStyle +=
-                'border-[#0E7490] dark:border-[#14B8A6] bg-[#0E7490]/15 dark:bg-[#14B8A6]/20 text-[#0E7490] dark:text-[#14B8A6]';
-            } else if (visibleLetter) {
-              slotStyle +=
-                'border-[#89B0B7] dark:border-[#3A5D64] bg-[#F2F9FA] dark:bg-[#1B2E32] text-[#102A2E] dark:text-[#E6F4F5] cursor-grab';
-            } else {
-              slotStyle +=
-                'border-[#6C8C92] dark:border-[#3A5960] bg-transparent';
-            }
-
-            return (
-              <div
-                key={`g-${seg.gapIndex}`}
-                data-gap-index={seg.gapIndex}
-                className={`${slotClass} ${slotStyle}`}
-                onPointerDown={(e) => {
-                  if (!placedLetter) return;
-                  startDrag(e, placedLetter, seg.gapIndex);
-                }}
+        {isMultiWordPhrase ? (
+          <div
+            ref={wordRef}
+            className={`w-full flex flex-wrap items-center justify-center gap-x-1.5 gap-y-2 font-medium leading-snug text-[#102A2E] dark:text-[#E6F4F5] ${textClass}`}
+          >
+            {splitIntoWordChunks(card.segments).map((chunk, chunkIdx) => (
+              <span
+                key={`chunk-${chunkIdx}`}
+                className="inline-flex items-center whitespace-nowrap"
               >
-                {revealed ? seg.answer : (visibleLetter ?? '')}
-              </div>
-            );
-          })}
-        </div>
+                {chunk.map((seg, segIdx) =>
+                  renderSegment(seg, `c${chunkIdx}-s${segIdx}`)
+                )}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <div
+            ref={wordRef}
+            className={`flex flex-nowrap items-center justify-center whitespace-nowrap font-medium leading-none text-[#102A2E] dark:text-[#E6F4F5] ${textClass}`}
+          >
+            {card.segments.map((seg, idx) => renderSegment(seg, `seg-${idx}`))}
+          </div>
+        )}
 
         {card.hint && (
           <div className="text-sm text-[#4F6F75] dark:text-[#8FB3B8]">
@@ -284,34 +375,46 @@ export function GapCard({
         )}
       </div>
 
-      {/* Палитра гласных (до ответа) или разбор правильного ответа */}
+      {/* Палитра плиток (до ответа) или разбор правильного ответа */}
       {!isLocked ? (
-        <div className="grid grid-cols-4 gap-2 w-full max-w-[232px]">
-          {TASK9_VOWELS.map((vowel) => (
-            <div
-              key={vowel}
-              onPointerDown={(e) => startDrag(e, vowel, null)}
-              className="h-11 rounded-xl border-[1.5px] border-[#C5E2E6] dark:border-[#2C484E] bg-[#F2F9FA] dark:bg-[#1B2E32] text-[#102A2E] dark:text-[#E6F4F5] flex items-center justify-center text-lg font-medium cursor-grab active:cursor-grabbing touch-none select-none shadow-sm"
-            >
-              {vowel}
-            </div>
-          ))}
-        </div>
+        isTask15 ? (
+          <div className="grid grid-cols-2 gap-3 w-full max-w-[180px]">
+            {tileOptions.map((tile) => (
+              <div
+                key={tile}
+                onPointerDown={(e) => startDrag(e, tile, null)}
+                className="h-12 rounded-xl border-[1.5px] border-[#C5E2E6] dark:border-[#2C484E] bg-[#F2F9FA] dark:bg-[#1B2E32] text-[#102A2E] dark:text-[#E6F4F5] flex items-center justify-center text-xl font-semibold cursor-grab active:cursor-grabbing touch-none select-none shadow-sm"
+              >
+                {tile}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-4 gap-2 w-full max-w-[232px]">
+            {tileOptions.map((vowel) => (
+              <div
+                key={vowel}
+                onPointerDown={(e) => startDrag(e, vowel, null)}
+                className="h-11 rounded-xl border-[1.5px] border-[#C5E2E6] dark:border-[#2C484E] bg-[#F2F9FA] dark:bg-[#1B2E32] text-[#102A2E] dark:text-[#E6F4F5] flex items-center justify-center text-lg font-medium cursor-grab active:cursor-grabbing touch-none select-none shadow-sm"
+              >
+                {vowel}
+              </div>
+            ))}
+          </div>
+        )
       ) : status === 'correct' ? (
         <div className="text-sm font-medium text-emerald-600 dark:text-emerald-400">
           Верно
         </div>
       ) : (
-        <div className="w-full rounded-2xl bg-[#EDF6F7] dark:bg-[#0E1A1C]/80 border border-[#D8ECEE] dark:border-[#243D42] px-3.5 py-3 text-center space-y-1.5">
+        <div className="w-full max-h-[150px] overflow-y-auto overscroll-contain touch-pan-y rounded-2xl bg-[#EDF6F7] dark:bg-[#0E1A1C]/80 border border-[#D8ECEE] dark:border-[#243D42] px-3.5 py-3 text-center space-y-1.5">
           <div className="text-xs text-[#4F6F75] dark:text-[#8FB3B8]">
             {revealed ? 'Слово пропущено · правильное написание:' : 'Правильное написание:'}
           </div>
-          <div className="text-base font-medium text-[#102A2E] dark:text-[#E6F4F5] tracking-wide">
+          <div className="text-sm sm:text-base font-medium text-[#102A2E] dark:text-[#E6F4F5] leading-snug">
             {card.segments.map((seg, idx) =>
               seg.type === 'text' ? (
-                <span key={`ans-t-${idx}`} className="whitespace-pre">
-                  {seg.text}
-                </span>
+                <span key={`ans-t-${idx}`}>{seg.text}</span>
               ) : (
                 <span
                   key={`ans-g-${seg.gapIndex}`}
@@ -334,7 +437,7 @@ export function GapCard({
       {dragging &&
         createPortal(
           <div
-            className="fixed pointer-events-none z-50 w-11 h-11 rounded-xl border-[1.5px] border-[#0E7490] dark:border-[#14B8A6] bg-[#F2F9FA] dark:bg-[#1B2E32] text-[#102A2E] dark:text-[#E6F4F5] flex items-center justify-center text-lg font-semibold shadow-lg opacity-95"
+            className="fixed pointer-events-none z-50 min-w-[44px] h-11 px-3 rounded-xl border-[1.5px] border-[#0E7490] dark:border-[#14B8A6] bg-[#F2F9FA] dark:bg-[#1B2E32] text-[#102A2E] dark:text-[#E6F4F5] flex items-center justify-center text-lg font-semibold shadow-lg opacity-95"
             style={{
               left: dragging.x,
               top: dragging.y + dragging.offsetY,

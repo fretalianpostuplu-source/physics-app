@@ -1,8 +1,11 @@
 import { TASK4_CARDS, type StressCard, type StressCategory } from '../data/russian/task4';
+import { TASK5_CARDS, type ParonymCardData, type Task5Category } from '../data/russian/task5';
 import { TASK9_CARDS, type GapCardData, type Task9Category } from '../data/russian/task9';
+import { TASK15_CARDS, type Task15CardData, type Task15Category } from '../data/russian/task15';
 
-export type RussianCategory = StressCategory | Task9Category;
-export type RussianCard = StressCard | GapCardData;
+export type AnyGapCard = GapCardData | Task15CardData;
+export type RussianCategory = StressCategory | Task5Category | Task9Category | Task15Category;
+export type RussianCard = StressCard | ParonymCardData | GapCardData | Task15CardData;
 
 export interface RussianWordStat {
   correct: number;
@@ -41,17 +44,37 @@ export const ALL_STRESS_CATEGORIES: StressCategory[] = [
   'Наречия',
 ];
 
+export const ALL_TASK5_CATEGORIES: Task5Category[] = [
+  'А–Д',
+  'Е–О',
+  'П–Я',
+];
+
 export const ALL_TASK9_CATEGORIES: Task9Category[] = [
   'Чередующиеся корни',
   'Словарные слова',
 ];
 
-export const ALL_RUSSIAN_CATEGORIES: RussianCategory[] = [
-  ...ALL_STRESS_CATEGORIES,
-  ...ALL_TASK9_CATEGORIES,
+export const ALL_TASK15_CATEGORIES: Task15Category[] = [
+  'Причастия и отглагольные',
+  'Краткие формы',
+  'Отымённые прилагательные',
+  'Наречия и существительные',
 ];
 
-export const ALL_RUSSIAN_CARDS: RussianCard[] = [...TASK4_CARDS, ...TASK9_CARDS];
+export const ALL_RUSSIAN_CATEGORIES: RussianCategory[] = [
+  ...ALL_STRESS_CATEGORIES,
+  ...ALL_TASK5_CATEGORIES,
+  ...ALL_TASK9_CATEGORIES,
+  ...ALL_TASK15_CATEGORIES,
+];
+
+export const ALL_RUSSIAN_CARDS: RussianCard[] = [
+  ...TASK4_CARDS,
+  ...TASK5_CARDS,
+  ...TASK9_CARDS,
+  ...TASK15_CARDS,
+];
 
 export function shuffleRussianIds(ids: string[]): string[] {
   const copy = [...ids];

@@ -1,11 +1,15 @@
 import { useMemo, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { TASK4_CARDS } from '../data/russian/task4';
+import { TASK5_CARDS } from '../data/russian/task5';
 import { TASK9_CARDS } from '../data/russian/task9';
+import { TASK15_CARDS } from '../data/russian/task15';
 import {
   ALL_RUSSIAN_CARDS,
   ALL_STRESS_CATEGORIES,
+  ALL_TASK5_CATEGORIES,
   ALL_TASK9_CATEGORIES,
+  ALL_TASK15_CATEGORIES,
   type RussianCard,
   type RussianCategory,
   loadRussianStats,
@@ -28,10 +32,22 @@ const STATS_SECTIONS: StatsSectionDef[] = [
     cards: TASK4_CARDS,
   },
   {
+    id: 'task5',
+    title: 'Задание № 5 · Паронимы',
+    categories: ALL_TASK5_CATEGORIES,
+    cards: TASK5_CARDS,
+  },
+  {
     id: 'task9',
     title: 'Задание № 9 · Корни',
     categories: ALL_TASK9_CATEGORIES,
     cards: TASK9_CARDS,
+  },
+  {
+    id: 'task15',
+    title: 'Задание № 15 · Н и НН',
+    categories: ALL_TASK15_CATEGORIES,
+    cards: TASK15_CARDS,
   },
 ];
 
@@ -103,7 +119,7 @@ export function RussianStatsView() {
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3">
         <div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42]">
-          <div className="text-xs text-[#4F6F75] dark:text-[#8FB3B8]">Пройдено слов</div>
+          <div className="text-xs text-[#4F6F75] dark:text-[#8FB3B8]">Пройдено карточек</div>
           <div className="mt-1 text-2xl font-bold text-[#102A2E] dark:text-[#E6F4F5]">
             {summary.seenWords}
             <span className="text-sm font-medium text-[#4F6F75] dark:text-[#8FB3B8]">
@@ -175,17 +191,24 @@ export function RussianStatsView() {
           </h3>
           <div className="divide-y divide-[#D8ECEE]/60 dark:divide-[#243D42]/60">
             {problemWords.map(({ card, stat }) => {
-              const label = card.type === 'stress' ? card.raw : card.displayWord;
+              const label =
+                card.type === 'stress'
+                  ? card.raw
+                  : card.type === 'gap'
+                    ? card.displayWord
+                    : card.displayLabel;
+              const hint = card.type === 'paronym' ? undefined : card.hint;
+
               return (
                 <div
                   key={card.id}
                   className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-2 text-sm"
                 >
-                  <div className="min-w-0 truncate text-[#102A2E] dark:text-[#E6F4F5]">
+                  <div className="min-w-0 text-[#102A2E] dark:text-[#E6F4F5] leading-snug">
                     <span className="font-medium">{label}</span>
-                    {card.hint && (
+                    {hint && (
                       <span className="ml-1.5 text-xs text-[#4F6F75] dark:text-[#8FB3B8]">
-                        ({card.hint})
+                        ({hint})
                       </span>
                     )}
                   </div>
