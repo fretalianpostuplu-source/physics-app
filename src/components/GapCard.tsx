@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { TASK9_VOWELS, type GapSegment } from '../data/russian/task9';
+import { TASK10_TILES } from '../data/russian/task10';
 import { TASK15_TILES } from '../data/russian/task15';
 import type { AnyGapCard } from '../utils/russianStorage';
 
@@ -143,11 +144,12 @@ export function GapCard({
   const [dragging, setDragging] = useState<DragState | null>(null);
   const [hoveredGap, setHoveredGap] = useState<number | null>(null);
 
-  const isTask15 = card.task === 15;
   const isLocked = status !== 'idle' || revealed;
   const isMultiWordPhrase = card.answerWord.includes(' ') && card.answerWord.length > 13;
   const { textClass, slotClass } = getWordSizing(card, isMultiWordPhrase);
-  const tileOptions = isTask15 ? TASK15_TILES : TASK9_VOWELS;
+  const tileOptions =
+    card.task === 15 ? TASK15_TILES : card.task === 10 ? TASK10_TILES : TASK9_VOWELS;
+  const isTwoTileLayout = tileOptions.length <= 2;
 
   const findGapAt = (x: number, y: number): number | null => {
     const container = wordRef.current;
@@ -377,7 +379,7 @@ export function GapCard({
 
       {/* Палитра плиток (до ответа) или разбор правильного ответа */}
       {!isLocked ? (
-        isTask15 ? (
+        isTwoTileLayout ? (
           <div className="grid grid-cols-2 gap-3 w-full max-w-[180px]">
             {tileOptions.map((tile) => (
               <div

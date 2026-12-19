@@ -1,17 +1,21 @@
 import { useMemo, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Star, Trash2 } from 'lucide-react';
 import { TASK4_CARDS } from '../data/russian/task4';
 import { TASK5_CARDS } from '../data/russian/task5';
 import { TASK9_CARDS } from '../data/russian/task9';
+import { TASK10_CARDS } from '../data/russian/task10';
 import { TASK15_CARDS } from '../data/russian/task15';
 import {
   ALL_RUSSIAN_CARDS,
   ALL_STRESS_CATEGORIES,
   ALL_TASK5_CATEGORIES,
   ALL_TASK9_CATEGORIES,
+  ALL_TASK10_CATEGORIES,
   ALL_TASK15_CATEGORIES,
   type RussianCard,
   type RussianCategory,
+  loadRussianFavorites,
+  toggleRussianFavorite,
   loadRussianStats,
   resetRussianStats,
   type RussianStats,
@@ -44,6 +48,12 @@ const STATS_SECTIONS: StatsSectionDef[] = [
     cards: TASK9_CARDS,
   },
   {
+    id: 'task10',
+    title: 'Задание № 10 · Приставки',
+    categories: ALL_TASK10_CATEGORIES,
+    cards: TASK10_CARDS,
+  },
+  {
     id: 'task15',
     title: 'Задание № 15 · Н и НН',
     categories: ALL_TASK15_CATEGORIES,
@@ -53,7 +63,11 @@ const STATS_SECTIONS: StatsSectionDef[] = [
 
 export function RussianStatsView() {
   const [stats, setStats] = useState<RussianStats>(() => loadRussianStats());
+  const [favorites, setFavorites] = useState<string[]>(() => loadRussianFavorites());
+  const [showAllProblems, setShowAllProblems] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
+
+  const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
 
   const summary = useMemo(() => {
     let seenWords = 0;
@@ -102,12 +116,19 @@ export function RussianStatsView() {
     });
   }, [stats]);
 
-  const problemWords = useMemo(() => {
+  const allProblemWords = useMemo(() => {
     return ALL_RUSSIAN_CARDS.map((card) => ({ card, stat: stats[card.id] }))
       .filter((item) => item.stat && item.stat.wrong > 0)
-      .sort((a, b) => (b.stat!.wrong - a.stat!.wrong) || (a.stat!.correct - b.stat!.correct))
-      .slice(0, 15);
+      .sort((a, b) => (b.stat!.wrong - a.stat!.wrong) || (a.stat!.correct - b.stat!.correct));
   }, [stats]);
+
+  const visibleProblemWords = showAllProblems
+    ? allProblemWords
+    : allProblemWords.slice(0, 15);
+
+  const handleToggleFavorite = (cardId: string) => {
+    setFavorites(toggleRussianFavorite(cardId));
+  };
 
   const handleConfirmReset = () => {
     resetRussianStats();
@@ -184,13 +205,19 @@ export function RussianStatsView() {
         </div>
       ))}
 
-      {problemWords.length > 0 && (
+      {allProblemWords.length > 0 && (
         <div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] space-y-3">
-          <h3 className="text-base font-bold text-[#102A2E] dark:text-[#E6F4F5]">
-            Проблемные слова
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-base font-bold text-[#102A2E] dark:text-[#E6F4F5]">
+              Проблемные слова
+            </h3>
+            <span className="text-xs px-2 py-0.5 rounded-full bg-[#F4F7F8] dark:bg-[#0E1A1C] text-[#4F6F75] dark:text-[#8FB3B8] font-medium">
+              {allProblemWords.length}
+            </span>
+          </div>
           <div className="divide-y divide-[#D8ECEE]/60 dark:divide-[#243D42]/60">
-            {problemWords.map(({ card, stat }) => {
+            {visibleProblemWords.map(({ card, stat }) => {
+              const isFav = favoriteSet.has(card.id);
               const label =
                 card.type === 'stress'
                   ? card.raw
@@ -212,16 +239,41 @@ export function RussianStatsView() {
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 text-xs font-medium whitespace-nowrap shrink-0">
-                    <span className="text-emerald-600 dark:text-emerald-400">
-                      ✓ {stat!.correct}
-                    </span>
-                    <span className="text-red-500 dark:text-red-400">✗ {stat!.wrong}</span>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <div className="flex items-center gap-1.5 text-xs font-medium whitespace-nowrap">
+                      <span className="text-emerald-600 dark:text-emerald-400">
+                        ✓ {stat!.correct}
+                      </span>
+                      <span className="text-red-500 dark:text-red-400">✗ {stat!.wrong}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleFavorite(card.id)}
+                      aria-label={isFav ? 'Убрать из избранного' : 'Добавить в избранное'}
+                      className="p-1.5 -m-1.5 rounded-lg flex items-center justify-center touch-manipulation cursor-pointer transition-colors hover:bg-[#F4F7F8] dark:hover:bg-[#1B2E32]"
+                    >
+                      <Star
+                        className={`w-4 h-4 transition-colors ${
+                          isFav
+                            ? 'text-amber-500 fill-amber-500 dark:text-amber-400 dark:fill-amber-400'
+                            : 'text-[#89B0B7] dark:text-[#4B6F76]'
+                        }`}
+                      />
+                    </button>
                   </div>
                 </div>
               );
             })}
           </div>
+          {allProblemWords.length > 15 && (
+            <button
+              type="button"
+              onClick={() => setShowAllProblems((v) => !v)}
+              className="w-full py-2 rounded-xl border border-[#D8ECEE] dark:border-[#243D42] text-xs font-semibold text-[#0E7490] dark:text-[#14B8A6] hover:bg-[#F4F7F8] dark:hover:bg-[#1B2E32] transition-colors"
+            >
+              {showAllProblems ? 'Свернуть' : `Показать все (${allProblemWords.length})`}
+            </button>
+          )}
         </div>
       )}
 

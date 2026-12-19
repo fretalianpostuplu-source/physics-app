@@ -1,11 +1,22 @@
 import { TASK4_CARDS, type StressCard, type StressCategory } from '../data/russian/task4';
 import { TASK5_CARDS, type ParonymCardData, type Task5Category } from '../data/russian/task5';
 import { TASK9_CARDS, type GapCardData, type Task9Category } from '../data/russian/task9';
+import { TASK10_CARDS, type Task10CardData, type Task10Category } from '../data/russian/task10';
 import { TASK15_CARDS, type Task15CardData, type Task15Category } from '../data/russian/task15';
 
-export type AnyGapCard = GapCardData | Task15CardData;
-export type RussianCategory = StressCategory | Task5Category | Task9Category | Task15Category;
-export type RussianCard = StressCard | ParonymCardData | GapCardData | Task15CardData;
+export type AnyGapCard = GapCardData | Task10CardData | Task15CardData;
+export type RussianCategory =
+  | StressCategory
+  | Task5Category
+  | Task9Category
+  | Task10Category
+  | Task15Category;
+export type RussianCard =
+  | StressCard
+  | ParonymCardData
+  | GapCardData
+  | Task10CardData
+  | Task15CardData;
 
 export interface RussianWordStat {
   correct: number;
@@ -33,6 +44,9 @@ export interface ActiveRussianSession {
 
 const STATS_KEY = 'russian-app-stats-v1';
 const ENABLED_CATEGORIES_KEY = 'russian-app-enabled-categories-v1';
+const ENABLED_FAV_CATEGORIES_KEY = 'russian-app-enabled-fav-categories-v1';
+const FAVORITES_KEY = 'russian-app-favorites-v1';
+const FAVORITES_ONLY_KEY = 'russian-app-favorites-only-v1';
 const SESSION_KEY = 'russian-app-active-session-v1';
 
 export const ALL_STRESS_CATEGORIES: StressCategory[] = [
@@ -55,6 +69,10 @@ export const ALL_TASK9_CATEGORIES: Task9Category[] = [
   'Словарные слова',
 ];
 
+export const ALL_TASK10_CATEGORIES: Task10Category[] = [
+  'ПРЕ и ПРИ',
+];
+
 export const ALL_TASK15_CATEGORIES: Task15Category[] = [
   'Причастия и отглагольные',
   'Краткие формы',
@@ -66,6 +84,7 @@ export const ALL_RUSSIAN_CATEGORIES: RussianCategory[] = [
   ...ALL_STRESS_CATEGORIES,
   ...ALL_TASK5_CATEGORIES,
   ...ALL_TASK9_CATEGORIES,
+  ...ALL_TASK10_CATEGORIES,
   ...ALL_TASK15_CATEGORIES,
 ];
 
@@ -73,8 +92,11 @@ export const ALL_RUSSIAN_CARDS: RussianCard[] = [
   ...TASK4_CARDS,
   ...TASK5_CARDS,
   ...TASK9_CARDS,
+  ...TASK10_CARDS,
   ...TASK15_CARDS,
 ];
+
+const VALID_CARD_IDS = new Set(ALL_RUSSIAN_CARDS.map((c) => c.id));
 
 export function shuffleRussianIds(ids: string[]): string[] {
   const copy = [...ids];
@@ -121,9 +143,9 @@ export function resetRussianStats(): void {
   }
 }
 
-export function loadEnabledCategories(): RussianCategory[] {
+function readCategoryList(key: string): RussianCategory[] {
   try {
-    const raw = localStorage.getItem(ENABLED_CATEGORIES_KEY);
+    const raw = localStorage.getItem(key);
     if (raw === null) return [...ALL_RUSSIAN_CATEGORIES];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
@@ -138,6 +160,10 @@ export function loadEnabledCategories(): RussianCategory[] {
   }
 }
 
+export function loadEnabledCategories(): RussianCategory[] {
+  return readCategoryList(ENABLED_CATEGORIES_KEY);
+}
+
 export function saveEnabledCategories(categories: RussianCategory[]): void {
   try {
     localStorage.setItem(ENABLED_CATEGORIES_KEY, JSON.stringify(categories));
@@ -146,9 +172,84 @@ export function saveEnabledCategories(categories: RussianCategory[]): void {
   }
 }
 
+export function loadEnabledFavoriteCategories(): RussianCategory[] {
+  return readCategoryList(ENABLED_FAV_CATEGORIES_KEY);
+}
+
+export function saveEnabledFavoriteCategories(categories: RussianCategory[]): void {
+  try {
+    localStorage.setItem(ENABLED_FAV_CATEGORIES_KEY, JSON.stringify(categories));
+  } catch (e) {
+    console.error('Ошибка сохранения категорий избранного:', e);
+  }
+}
+
+export function loadRussianFavorites(): string[] {
+  try {
+    const raw = localStorage.getItem(FAVORITES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const id of parsed) {
+      if (typeof id === 'string' && VALID_CARD_IDS.has(id) && !seen.has(id)) {
+        seen.add(id);
+        result.push(id);
+      }
+    }
+    return result;
+  } catch (e) {
+    console.error('Ошибка загрузки избранного:', e);
+    return [];
+  }
+}
+
+export function saveRussianFavorites(ids: string[]): void {
+  try {
+    localStorage.setItem(FAVORITES_KEY, JSON.stringify(ids));
+  } catch (e) {
+    console.error('Ошибка сохранения избранного:', e);
+  }
+}
+
+export function toggleRussianFavorite(id: string): string[] {
+  const current = loadRussianFavorites();
+  const next = current.includes(id)
+    ? current.filter((item) => item !== id)
+    : [...current, id];
+  saveRussianFavorites(next);
+  return next;
+}
+
+export function loadRussianFavoritesOnly(): boolean {
+  try {
+    return localStorage.getItem(FAVORITES_ONLY_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveRussianFavoritesOnly(enabled: boolean): void {
+  try {
+    localStorage.setItem(FAVORITES_ONLY_KEY, enabled ? '1' : '0');
+  } catch (e) {
+    console.error('Ошибка сохранения режима избранного:', e);
+  }
+}
+
 export function getEnabledRussianCards(): RussianCard[] {
-  const enabled = new Set<RussianCategory>(loadEnabledCategories());
-  return ALL_RUSSIAN_CARDS.filter((c) => enabled.has(c.category));
+  const favoritesOnly = loadRussianFavoritesOnly();
+  const enabled = new Set<RussianCategory>(
+    favoritesOnly ? loadEnabledFavoriteCategories() : loadEnabledCategories()
+  );
+  if (!favoritesOnly) {
+    return ALL_RUSSIAN_CARDS.filter((c) => enabled.has(c.category));
+  }
+  const favoriteIds = new Set(loadRussianFavorites());
+  return ALL_RUSSIAN_CARDS.filter(
+    (c) => enabled.has(c.category) && favoriteIds.has(c.id)
+  );
 }
 
 export function loadRussianSession(): ActiveRussianSession | null {

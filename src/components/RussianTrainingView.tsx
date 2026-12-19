@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Star } from 'lucide-react';
 import { StressCard } from './StressCard';
 import { GapCard } from './GapCard';
 import { ParonymCard } from './ParonymCard';
@@ -7,6 +8,9 @@ import {
   type RussianCard,
   type RussianSessionStats,
   getEnabledRussianCards,
+  loadRussianFavorites,
+  loadRussianFavoritesOnly,
+  toggleRussianFavorite,
   loadRussianSession,
   saveRussianSession,
   syncRussianSessionWithCards,
@@ -46,10 +50,13 @@ export function RussianTrainingView({
   repeatInterval,
   onGoToCatalog,
 }: RussianTrainingViewProps) {
+  const isFavoritesOnly = useMemo(() => loadRussianFavoritesOnly(), []);
   const cards = useMemo(() => getEnabledRussianCards(), []);
   const cardById = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
+
+  const [favorites, setFavorites] = useState<string[]>(() => loadRussianFavorites());
 
   const initSessionRef = useRef<ActiveRussianSession | null | undefined>(undefined);
   if (initSessionRef.current === undefined) {
@@ -215,7 +222,13 @@ export function RussianTrainingView({
     [currentId, cardById]
   );
 
-  // Для длинных рядов паронимов берём до 3 случайных слов на раунд
+  const isCurrentFavorite = currentCard ? favorites.includes(currentCard.id) : false;
+
+  const handleToggleCurrentFavorite = () => {
+    if (!currentCard) return;
+    setFavorites(toggleRussianFavorite(currentCard.id));
+  };
+
   const paronymRound = useMemo(() => {
     if (!currentCard || currentCard.type !== 'paronym') return null;
     const slots = shuffleList(currentCard.items).slice(0, 3);
@@ -460,7 +473,9 @@ export function RussianTrainingView({
     return (
       <div className="flex flex-col items-center justify-center py-20 text-center p-4">
         <p className="mb-4 text-center text-[#4F6F75] dark:text-[#8FB3B8]">
-          Выберите категории галочками во вкладке «Словарь»
+          {isFavoritesOnly
+            ? 'В выбранных разделах нет избранных слов'
+            : 'Выберите категории галочками во вкладке «Словарь»'}
         </p>
         <button
           onClick={onGoToCatalog}
@@ -538,9 +553,7 @@ export function RussianTrainingView({
 
   const taskLabel =
     currentCard.type === 'gap'
-      ? currentCard.task === 15
-        ? 'Задание № 15'
-        : 'Задание № 9'
+      ? `Задание № ${currentCard.task}`
       : currentCard.type === 'paronym'
         ? 'Задание № 5'
         : 'Задание № 4';
@@ -549,7 +562,9 @@ export function RussianTrainingView({
     currentCard.type === 'gap'
       ? currentCard.task === 15
         ? 'Перетащите Н или НН в пропуск'
-        : 'Перетащите букву в пропуск'
+        : currentCard.task === 10
+          ? 'Перетащите Е или И в пропуск'
+          : 'Перетащите букву в пропуск'
       : currentCard.type === 'paronym'
         ? 'Перетащите паронимы к значениям'
         : 'Перетащите ´ на гласную';
@@ -557,8 +572,16 @@ export function RussianTrainingView({
   return (
     <div className="w-full h-full px-4 pt-3 pb-3 flex flex-col justify-between overflow-hidden overscroll-none select-none touch-none">
       <div className="pt-1 shrink-0">
-        <div className="text-left text-sm font-medium mb-1.5 text-[#4F6F75] dark:text-[#8FB3B8]">
-          {doneCount} / {activeTotal}
+        <div className="flex items-center justify-between gap-2 text-sm font-medium mb-1.5 text-[#4F6F75] dark:text-[#8FB3B8]">
+          <span>
+            {doneCount} / {activeTotal}
+          </span>
+          {isFavoritesOnly && (
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+              <Star className="w-3.5 h-3.5 fill-current" />
+              Избранное
+            </span>
+          )}
         </div>
         <div className="w-full bg-[#E2EEF0] dark:bg-[#162629] rounded-full h-2 overflow-hidden">
           <div
@@ -592,8 +615,27 @@ export function RussianTrainingView({
             <div
               className={`relative w-full ${currentCard.type === 'paronym' ? 'min-h-[300px] px-3.5 py-3' : 'min-h-[340px] p-4'} max-h-full rounded-3xl bg-white dark:bg-[#162629] ${cardBorderClass} flex flex-col justify-between transition-colors`}
             >
-              <div className="shrink-0 text-center text-xs font-medium uppercase tracking-wider text-[#4F6F75] dark:text-[#8FB3B8]">
-                {taskLabel} · {currentCard.category}
+              <div className="shrink-0 flex items-center justify-between gap-2">
+                <div className="w-7 shrink-0" aria-hidden="true" />
+                <div className="text-center text-xs font-medium uppercase tracking-wider text-[#4F6F75] dark:text-[#8FB3B8] truncate">
+                  {taskLabel} · {currentCard.category}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleToggleCurrentFavorite}
+                  aria-label={
+                    isCurrentFavorite ? 'Убрать из избранного' : 'Добавить в избранное'
+                  }
+                  className="w-7 h-7 -mr-1 rounded-lg flex items-center justify-center shrink-0 touch-manipulation cursor-pointer transition-colors hover:bg-[#F4F7F8] dark:hover:bg-[#1B2E32]"
+                >
+                  <Star
+                    className={`w-4 h-4 transition-colors ${
+                      isCurrentFavorite
+                        ? 'text-amber-500 fill-amber-500 dark:text-amber-400 dark:fill-amber-400'
+                        : 'text-[#89B0B7] dark:text-[#4B6F76]'
+                    }`}
+                  />
+                </button>
               </div>
 
               {currentCard.type === 'stress' ? (
