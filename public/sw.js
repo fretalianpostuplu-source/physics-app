@@ -1,4 +1,4 @@
-const CACHE_NAME = 'physics-trainer-v8';
+const CACHE_NAME = 'physics-trainer-v10';
 const APP_SHELL = [
   './',
   './index.html',
