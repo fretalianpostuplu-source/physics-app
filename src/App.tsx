@@ -12,6 +12,20 @@ import { loadActiveSession, saveActiveSession, commitSessionStatsOnly, syncSessi
 import { RussianCatalogView } from './components/RussianCatalogView';
 import { RussianTrainingView } from './components/RussianTrainingView';
 import { RussianStatsView } from './components/RussianStatsView';
+import { LanguagesCatalogView } from './components/LanguagesCatalogView';
+import { LanguageTrainingView } from './components/LanguageTrainingView';
+import { LanguageStatsView } from './components/LanguageStatsView';
+import { LanguageBackupSettings } from './components/LanguageBackupSettings';
+import { LanguageExitModal } from './components/LanguageExitModal';
+import { LanguageResumeModal } from './components/LanguageResumeModal';
+import {
+  commitLanguageSessionStatsOnly,
+  getEnabledWordsForLanguage,
+  loadActiveLanguageId,
+  loadLanguageSession,
+  loadLanguageState,
+  saveLanguageSession,
+} from './utils/languageStorage';
 import {
   loadRussianSession,
   saveRussianSession,
@@ -35,17 +49,41 @@ function readClampedInt(key: string, fallback: number, min: number, max: number)
 }
 
 export function App() {
-  const [subject, setSubject] = useState<'physics' | 'russian'>(() => {
+  const [subject, setSubject] = useState<'physics' | 'russian' | 'languages'>(() => {
     try {
+      const urlSubject = new URLSearchParams(window.location.search).get('subject');
+      if (urlSubject === 'physics' || urlSubject === 'russian' || urlSubject === 'languages') {
+        localStorage.setItem('app-subject', urlSubject);
+        return urlSubject;
+      }
       const saved = localStorage.getItem('app-subject');
-      if (saved === 'physics' || saved === 'russian') return saved;
+      if (saved === 'physics' || saved === 'russian' || saved === 'languages') return saved;
     } catch {}
     return 'physics';
   });
+  const [langDataTick, setLangDataTick] = useState(0);
+  const [langRestoreTick, setLangRestoreTick] = useState(0);
+  const [langExitTarget, setLangExitTarget] = useState<'formulas' | 'train' | 'stats' | 'settings' | null>(null);
+  const [langResumeInfo, setLangResumeInfo] = useState<{
+    languageName: string;
+    currentIndex: number;
+    totalCount: number;
+  } | null>(null);
 
   const [activeTab, setActiveTab] = useState<'formulas' | 'train' | 'stats' | 'settings'>(() => {
     try {
-      if (localStorage.getItem('app-subject') === 'russian') {
+      const urlSubject = new URLSearchParams(window.location.search).get('subject');
+      const resolvedSubject =
+        urlSubject === 'physics' || urlSubject === 'russian' || urlSubject === 'languages'
+          ? urlSubject
+          : localStorage.getItem('app-subject');
+      if (resolvedSubject === 'languages') {
+        const ls = loadLanguageSession();
+        return Boolean(ls && !ls.paused && ls.hasProgress && ls.currentIndex < ls.order.length)
+          ? 'train'
+          : 'formulas';
+      }
+      if (resolvedSubject === 'russian') {
         const rs = loadRussianSession();
         return Boolean(rs && !rs.paused && rs.hasProgress) ? 'train' : 'formulas';
       }
@@ -346,7 +384,7 @@ export function App() {
     setSelectedFolderId(null);
   };
 
-  const handleSubjectChange = (nextSubject: 'physics' | 'russian') => {
+  const handleSubjectChange = (nextSubject: 'physics' | 'russian' | 'languages') => {
     setSubject(nextSubject);
     handleEditModeChange(false);
     setNewFolderSignal(0);
@@ -357,6 +395,48 @@ export function App() {
 
   const handleTabChange = (tab: 'formulas' | 'train' | 'stats' | 'settings') => {
     if (tab === activeTab) return;
+
+    if (subject === 'languages') {
+      if (activeTab === 'train') {
+        const ls = loadLanguageSession();
+        if (ls && ls.hasProgress && ls.currentIndex < ls.order.length) {
+          setLangExitTarget(tab);
+          return;
+        }
+      }
+      if (tab === 'train') {
+        const ls = loadLanguageSession();
+        const langState = loadLanguageState();
+        const savedLangId = loadActiveLanguageId();
+        const activeLang =
+          langState.languages.find((l) => l.id === savedLangId) ??
+          (langState.languages.length === 1 ? langState.languages[0] : null);
+        if (
+          ls &&
+          activeLang &&
+          ls.languageId === activeLang.id &&
+          ls.hasProgress &&
+          ls.currentIndex < ls.order.length
+        ) {
+          const enabledIds = new Set(
+            getEnabledWordsForLanguage(activeLang.id).map((w) => w.id)
+          );
+          const remaining = ls.order
+            .slice(ls.currentIndex)
+            .filter((id) => enabledIds.has(id));
+          if (remaining.length > 0) {
+            setLangResumeInfo({
+              languageName: activeLang.name,
+              currentIndex: ls.currentIndex,
+              totalCount: ls.order.length,
+            });
+            return;
+          }
+        }
+      }
+      setActiveTab(tab);
+      return;
+    }
 
     if (subject === 'russian') {
       if (tab === 'train') {
@@ -471,11 +551,19 @@ export function App() {
               <SettingsIcon className="w-6 h-6" />
             </button>
             <span className="font-semibold text-sm sm:text-base whitespace-nowrap truncate">
-              {subject === 'russian' ? 'Русский. Тренажёр' : 'Физика. Тренажёр'}
+              {subject === 'languages'
+      ? 'Языки. Тренажёр'
+      : subject === 'russian'
+        ? 'Русский. Тренажёр'
+        : 'Физика. Тренажёр'}
             </span>
           </div>
           <div className="text-xs bg-white/15 px-2.5 py-1 rounded-full font-medium whitespace-nowrap shrink-0 ml-2 min-h-[22px] flex items-center justify-center">
-            {subject === 'russian' ? `База: ${ALL_RUSSIAN_CARDS.length} сл.` : !isDbLoading && `База: ${formulasCount} ф.`}
+            {subject === 'languages'
+      ? `База: ${loadLanguageState().words.length} сл.`
+      : subject === 'russian'
+        ? `База: ${ALL_RUSSIAN_CARDS.length} сл.`
+        : !isDbLoading && `База: ${formulasCount} ф.`}
           </div>
         </div>
       </header>
@@ -488,10 +576,36 @@ export function App() {
         }
       >
         <div key={`${subject}-${activeTab}`} className="w-full h-full animate-screen-enter">
-        {activeTab === 'formulas' && (
-          subject === 'russian' ? (
-            <RussianCatalogView />
-          ) : (
+        {langResumeInfo && (
+      <LanguageResumeModal
+        languageName={langResumeInfo.languageName}
+        currentIndex={langResumeInfo.currentIndex}
+        totalCount={langResumeInfo.totalCount}
+        onContinue={() => {
+          const ls = loadLanguageSession();
+          if (ls) {
+            saveLanguageSession({ ...ls, paused: false });
+          }
+          setLangResumeInfo(null);
+          setActiveTab('train');
+        }}
+        onRestart={() => {
+          saveLanguageSession(null);
+          setLangResumeInfo(null);
+          setActiveTab('train');
+        }}
+        onCancel={() => setLangResumeInfo(null)}
+      />
+    )}
+    {activeTab === 'formulas' && (
+      subject === 'languages' ? (
+        <LanguagesCatalogView
+          key={langRestoreTick}
+          onDataChange={() => setLangDataTick((t) => t + 1)}
+        />
+      ) : subject === 'russian' ? (
+        <RussianCatalogView />
+      ) : (
             <CatalogView
               isEditMode={isCatalogEditMode}
               onSetEditMode={handleEditModeChange}
@@ -504,8 +618,37 @@ export function App() {
         )}
 
         {activeTab === 'train' && (
-          subject === 'russian' ? (
-            <RussianTrainingView
+      subject === 'languages' ? (
+        <>
+          <LanguageTrainingView
+            onGoToCatalog={() => handleTabChange('formulas')}
+            onDataChange={() => setLangDataTick((t) => t + 1)}
+          />
+          {langExitTarget && (
+            <LanguageExitModal
+              onSaveAndExit={() => {
+                const ls = loadLanguageSession();
+                if (ls) {
+                  const committed = commitLanguageSessionStatsOnly(ls);
+                  saveLanguageSession({ ...committed, paused: true });
+                  setLangDataTick((t) => t + 1);
+                }
+                const target = langExitTarget;
+                setLangExitTarget(null);
+                setActiveTab(target);
+              }}
+              onDiscardAndExit={() => {
+                saveLanguageSession(null);
+                const target = langExitTarget;
+                setLangExitTarget(null);
+                setActiveTab(target);
+              }}
+              onCancel={() => setLangExitTarget(null)}
+            />
+          )}
+        </>
+      ) : subject === 'russian' ? (
+        <RussianTrainingView
               masteryTarget={masteryTarget}
               repeatInterval={repeatInterval}
               onGoToCatalog={() => handleTabChange('formulas')}
@@ -525,9 +668,11 @@ export function App() {
         )}
 
         {activeTab === 'stats' && (
-          subject === 'russian' ? (
-            <RussianStatsView />
-          ) : (
+      subject === 'languages' ? (
+        <LanguageStatsView key={langDataTick} />
+      ) : subject === 'russian' ? (
+        <RussianStatsView />
+      ) : (
             <StatsView formulas={formulas} folders={folders} masteryTarget={masteryTarget} />
           )
         )}
@@ -543,12 +688,15 @@ export function App() {
               <select
                 id="subject-select"
                 value={subject}
-                onChange={(e) => handleSubjectChange(e.target.value as 'physics' | 'russian')}
-                className="bg-[#F4F7F8] dark:bg-[#0E1A1C] text-[#102A2E] dark:text-[#E6F4F5] border border-[#D8ECEE] dark:border-[#243D42] rounded-xl px-3 py-1.5 text-sm font-medium focus:outline-none focus:border-[#0E7490] dark:focus:border-[#14B8A6]"
-              >
-                <option value="physics">Физика</option>
-                <option value="russian">Русский язык</option>
-              </select>
+                onChange={(e) =>
+        handleSubjectChange(e.target.value as 'physics' | 'russian' | 'languages')
+      }
+      className="bg-[#F4F7F8] dark:bg-[#0E1A1C] text-[#102A2E] dark:text-[#E6F4F5] border border-[#D8ECEE] dark:border-[#243D42] rounded-xl px-3 py-1.5 text-base sm:text-sm font-medium focus:outline-none focus:border-[#0E7490] dark:focus:border-[#14B8A6]"
+    >
+      <option value="physics">Физика</option>
+      <option value="russian">Русский язык</option>
+      <option value="languages">Языки</option>
+    </select>
             </div>
 
             <div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] flex items-center justify-between">
@@ -572,7 +720,8 @@ export function App() {
               </button>
             </div>
 
-            <div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] space-y-4">
+            {subject !== 'languages' && (
+<div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] space-y-4">
               <h3 className="text-sm font-semibold uppercase tracking-wide text-[#4F6F75] dark:text-[#8FB3B8]">
                 Тренажёр
               </h3>
@@ -666,13 +815,23 @@ export function App() {
                 </div>
               </div>
             </div>
+)}
 
-            {subject === 'physics' && (
-            <div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] space-y-3">
-              <div>
-                <h3 className="text-sm font-semibold uppercase tracking-wide text-[#4F6F75] dark:text-[#8FB3B8]">
-                  Резервная копия
-                </h3>
+            {subject === 'languages' && (
+      <LanguageBackupSettings
+      onDataRestored={() => {
+        setLangDataTick((t) => t + 1);
+        setLangRestoreTick((t) => t + 1);
+      }}
+    />
+    )}
+
+    {subject === 'physics' && (
+      <div className="bg-white dark:bg-[#162629] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] space-y-3">
+        <div>
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-[#4F6F75] dark:text-[#8FB3B8]">
+            Резервная копия
+          </h3>
                 <p className="text-xs text-[#4F6F75] dark:text-[#8FB3B8] mt-1">
                   Сохраните разделы, формулы и статистику в JSON-файл или перенесите базу с другого устройства
                 </p>
@@ -950,7 +1109,7 @@ export function App() {
             }`}
           >
             <BookOpen className="w-6 h-6" />
-            <span className="text-xs font-medium leading-none">{subject === 'russian' ? 'Словарь' : 'Формулы'}</span>
+            <span className="text-xs font-medium leading-none">{subject === 'languages' ? 'Языки' : subject === 'russian' ? 'Словарь' : 'Формулы'}</span>
           </button>
           <button
             onClick={() => handleTabChange('train')}
