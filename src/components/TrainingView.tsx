@@ -1133,9 +1133,18 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           </span>
         );
       } else if (n.type === 'func') {
+        const prev = i > 0 ? nodes[i - 1] : undefined;
+        const prevIsOp =
+          prev?.type === 'char' &&
+          ['=', '<', '>', '≤', '≥', '≈', '≠', '+', '−', '-', '·', '×', '±', ',', ' '].includes(prev.value);
+        const leadingCls = !prev || prevIsOp
+          ? ''
+          : prev.type === 'sub' || prev.type === 'sup'
+            ? 'ml-[0.3em]'
+            : 'ml-[0.2em]';
         const supAfter = next?.type === 'sup' ? next : null;
         elements.push(
-          <span key={i} className="inline-flex items-baseline">
+          <span key={i} className={`inline-flex items-baseline ${leadingCls}`}>
             <span>{n.name}</span>
             {n.base && n.base.length > 0 && (
               <sub className="text-[0.68em] leading-none align-baseline relative top-[0.28em]">

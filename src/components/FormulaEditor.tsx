@@ -361,8 +361,9 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
       />
     ) : null;
 
-  const renderSlot = (slot: Slot, path: string[], compact = false): ReactNode => {
-    const child = (nodes: Slot, p: string[], small = compact) => renderSlot(nodes, p, small);
+  const renderSlot = (slot: Slot, path: string[], compact = false, suppressHighlight = false): ReactNode => {
+    const child = (nodes: Slot, p: string[], small = compact, noHighlight = false) =>
+      renderSlot(nodes, p, small, noHighlight);
     const empty =
       slot.length === 0 ? (
         <span
@@ -373,14 +374,16 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
           className={`inline-block ${
             compact ? 'h-[1em] min-w-[0.75em]' : 'h-[1em] min-w-[0.75em]'
           } align-middle ${
-            activePath(path) ? 'border-0 bg-transparent' : 'border border-[#8FB3B8]/60 dark:border-[#3A5960]'
+            activePath(path) || suppressHighlight ? 'border-0 bg-transparent' : 'border border-[#8FB3B8]/60 dark:border-[#3A5960]'
           } rounded`}
         />
       ) : null;
 
     const isActive = activePath(path);
     const slotHighlightClass =
-      isActive && path.length > 0
+      suppressHighlight
+        ? ''
+        : isActive && path.length > 0
         ? 'rounded px-0.5 bg-[#0E7490]/15 ring-1 ring-[#0E7490]/50 dark:bg-[#14B8A6]/20 dark:ring-[#2DD4BF]/50'
         : isActive
         ? 'rounded bg-[#0E7490]/5 dark:bg-[#14B8A6]/10'
@@ -604,16 +607,25 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                 </span>
               );
               break;
-            case 'group':
+            case 'group': {
+              const isGroupActive = activePath(basePath);
               view = (
                 <span
-                  onClick={target}
-                  className="inline-flex items-center mx-0.5 px-1 py-0.5 rounded-lg border border-dashed border-[#0E7490]/65 dark:border-[#2DD4BF]/55 bg-[#0E7490]/5 dark:bg-[#14B8A6]/10"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCursor({ path: basePath, index: n.body.length });
+                  }}
+                  className={`inline-flex items-center mx-0.5 px-1.5 py-0.5 rounded-lg border border-dashed transition-colors ${
+                    isGroupActive
+                      ? 'border-[#0E7490] bg-[#0E7490]/15 dark:border-[#2DD4BF] dark:bg-[#14B8A6]/20'
+                      : 'border-[#0E7490]/65 bg-[#0E7490]/5 dark:border-[#2DD4BF]/55 dark:bg-[#14B8A6]/10'
+                  }`}
                 >
-                  {child(n.body, basePath)}
+                  {child(n.body, basePath, compact, true)}
                 </span>
               );
               break;
+            }
             case 'abs':
               view = (
                 <span onClick={target} className="inline-flex items-stretch mx-0.5">
@@ -825,12 +837,21 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
             case 'func': {
               const funcBasePath = [...path, `${i}:base`];
               const funcArgPath = [...path, `${i}:arg`];
+              const prevNode = i > 0 ? slot[i - 1] : undefined;
+              const prevIsOp =
+                prevNode?.type === 'char' &&
+                ['=', '<', '>', '≤', '≥', '≈', '≠', '+', '−', '-', '·', '×', '±', ',', ' '].includes(prevNode.value);
+              const funcLeadingClass = !prevNode || prevIsOp
+                ? ''
+                : prevNode.type === 'sub' || prevNode.type === 'sup'
+                  ? 'ml-[0.34em]'
+                  : 'ml-[0.24em]';
               const nextNode = i + 1 < slot.length ? slot[i + 1] : undefined;
               const hasSup = nextNode?.type === 'sup';
               const supPath = hasSup ? [...path, `${i + 1}:body`] : [];
 
               view = (
-                <span onClick={target} className="inline-flex items-center not-italic whitespace-nowrap">
+                <span onClick={target} className={`inline-flex items-center not-italic whitespace-nowrap ${funcLeadingClass}`}>
                   <span className="inline-flex self-center font-sans font-medium whitespace-nowrap">
                     <span>{n.name}</span>
                     {n.base !== undefined && (
@@ -857,7 +878,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                       </span>
                     )}
                   </span>
-                  <span className="inline-flex items-stretch mx-[1px]">
+                  <span className={`inline-flex items-stretch ${n.base !== undefined || hasSup ? 'ml-[0.08em]' : 'ml-[1px]'} mr-[1px]`}>
                     <span className="relative w-[0.32em] min-w-[4px] shrink-0 self-stretch">
                       <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible pointer-events-none" aria-hidden="true"><path d="M 8.5 1 Q 1.5 20 8.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
                     </span>

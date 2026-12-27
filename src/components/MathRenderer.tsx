@@ -132,16 +132,25 @@ function hasMathRoot(nodes: MathNode[]): boolean {
   return false;
 }
 
+function getFuncLeadingClass(prev: MathNode | undefined): string {
+  if (!prev || prev.type === 'operator') return '';
+  const hasScript =
+    ('sub' in prev && Boolean(prev.sub?.length)) ||
+    ('sup' in prev && Boolean(prev.sup?.length));
+  return hasScript ? 'ml-[0.34em]' : 'ml-[0.24em]';
+}
+
 function renderNodesList(nodes: MathNode[]): React.ReactNode[] {
   const result: React.ReactNode[] = [];
   let i = 0;
   while (i < nodes.length) {
     const node = nodes[i];
+    const prev = i > 0 ? nodes[i - 1] : undefined;
     if (i + 1 < nodes.length) {
       const next = nodes[i + 1];
       if (next.type === 'parens' && next.kind === 'round' && next.content.length === 0 && (next.sup || next.sub)) {
         if (node.type === 'func' && next.sup) {
-          result.push(renderFuncWithSup(node, next.sup, i));
+          result.push(renderFuncWithSup(node, next.sup, i, getFuncLeadingClass(prev)));
           i += 2;
           continue;
         }
@@ -157,24 +166,37 @@ function renderNodesList(nodes: MathNode[]): React.ReactNode[] {
         }
       }
     }
-    if (node.type === 'func' && node.sup) {
-      result.push(renderFuncWithSup(node, node.sup, i));
+    if (node.type === 'func') {
+      result.push(renderFuncWithSup(node, node.sup, i, getFuncLeadingClass(prev)));
       i++;
       continue;
     }
-    const prev = i > 0 ? nodes[i - 1] : undefined;
     const isUnary =
       i === 0 ||
       (prev?.type === 'operator' && ['=', '<', '>', '≤', '≥', '≈', '≠', '+', '-', '±'].includes(prev.value));
+    if (node.type === 'symbol' && node.base === 'exp' && prev && prev.type !== 'operator') {
+      result.push(
+        <span key={node.id || i} className={`inline-flex items-center ${getFuncLeadingClass(prev)}`}>
+          {renderNode(node, isUnary)}
+        </span>
+      );
+      i++;
+      continue;
+    }
     result.push(renderNode(node, isUnary));
     i++;
   }
   return result;
 }
 
-function renderFuncWithSup(node: MathFuncNode, supNodes: MathNode[] | undefined, keyIndex: number): React.ReactNode {
+function renderFuncWithSup(
+  node: MathFuncNode,
+  supNodes: MathNode[] | undefined,
+  keyIndex: number,
+  leadingClass = '',
+): React.ReactNode {
   return (
-    <span key={node.id || keyIndex} className="inline-flex items-center not-italic whitespace-nowrap">
+    <span key={node.id || keyIndex} className={`inline-flex items-center not-italic whitespace-nowrap ${leadingClass}`}>
       <span className="inline-flex items-center font-sans font-medium whitespace-nowrap">
         <span>{node.name}</span>
         {node.base !== undefined && (
@@ -191,7 +213,7 @@ function renderFuncWithSup(node: MathFuncNode, supNodes: MathNode[] | undefined,
           {renderNodesList(supNodes)}
         </span>
       )}
-      <span className="inline-flex items-stretch mx-[1px]">
+      <span className={`inline-flex items-stretch ${node.base !== undefined || supNodes ? 'ml-[0.08em]' : 'ml-[1px]'} mr-[1px]`}>
         <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="w-[0.35em] min-w-[6px] shrink-0 self-stretch" aria-hidden="true"><path d="M 8.5 1 Q 1.5 20 8.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
         <span className="inline-flex items-center px-0.5">{renderNodesList(node.arg)}</span>
         <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="w-[0.35em] min-w-[6px] shrink-0 self-stretch" aria-hidden="true"><path d="M 1.5 1 Q 8.5 20 1.5 39" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" vectorEffect="non-scaling-stroke" /></svg>
