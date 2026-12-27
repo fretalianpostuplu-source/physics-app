@@ -2,14 +2,14 @@ import fs from 'node:fs';
 
 const swPath = 'dist/sw.js';
 if (!fs.existsSync(swPath)) {
-  throw new Error('dist/sw.js не найден после сборки');
+  throw new Error('dist/sw.js not found');
 }
 
 const sha = (process.env.GITHUB_SHA || 'local').slice(0, 8);
-const version = `${sha}-${Date.now()}`;
+const version = sha + '-' + Date.now();
 const source = fs.readFileSync(swPath, 'utf8');
 if (!source.includes('__SW_VERSION__')) {
-  throw new Error('Плейсхолдер __SW_VERSION__ не найден в dist/sw.js');
+  throw new Error('__SW_VERSION__ not found in dist/sw.js');
 }
 
 fs.writeFileSync(swPath, source.replaceAll('__SW_VERSION__', version), 'utf8');
