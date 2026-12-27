@@ -59,7 +59,7 @@ export function serializeAst(nodes: Slot): string {
 }
 
 const aliases: Record<string, string> = { alpha: 'α', beta: 'β', gamma: 'γ', Delta: 'Δ', epsilon: 'ε', eta: 'η', lambda: 'λ', mu: 'μ', nu: 'ν', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', phi: 'φ', omega: 'ω', Omega: 'Ω' };
-const tokenRegex = /(?:lambda|alpha|beta|gamma|Delta|epsilon|eta|nu|mu|pi|rho|sigma|tau|phi|omega|Omega|frac|sqrt|root|vec|abs|arcsin|arccos|arcctg|arctg|sinh|cosh|tanh|coth|sin|cos|ctg|tg|log|ln|lg|diff|integral|int|limit|lim|sum|\d+(?:\.\d+)?|[A-Za-z]|[\p{Script=Greek}]|[\p{Script=Cyrillic}]|[\s=+\-−·×*,/^_()\[\]|±∞√°%→<>≤≥≈≠!'])/gu;
+const tokenRegex = /(?:lambda|alpha|beta|gamma|Delta|epsilon|eta|nu|mu|pi|rho|sigma|tau|phi|omega|Omega|frac|sqrt|root|vec|abs|arcsin|arccos|arcctg|arctg|sinh|cosh|tanh|coth|sin|cos|ctg|tg|log|ln|lg|diff|integral|int|limit|lim|sum|\d+(?:\.\d+)?|[A-Za-z]|[\p{Script=Greek}]|[\p{Script=Cyrillic}]|[\s=+\-−·×*,./^_()\[\]|±∞√°%→<>≤≥≈≠!'])/gu;
 
 export function deserializeAst(text: string): Slot {
   const tokens: string[] = []; let end = 0;

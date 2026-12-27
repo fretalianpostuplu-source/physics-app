@@ -11,7 +11,7 @@ interface Props {
   onDivide?: () => void;
 }
 
-type Tab = 'arithmetic' | 'functions' | 'trig' | 'calculus' | 'abc' | 'greek';
+type Tab = 'arithmetic' | 'functions' | 'trig' | 'calculus' | 'abc' | 'rus' | 'greek';
 
 interface PopupState {
   key: string;
@@ -33,6 +33,7 @@ export function MathKeyboard({
   onDivide,
 }: Props) {
   const [tab, setTab] = useState<Tab>('arithmetic');
+  const [letterLang, setLetterLang] = useState<'abc' | 'rus'>('abc');
   const [shift, setShift] = useState<'off' | 'once' | 'lock'>('off');
   const [popup, setPopup] = useState<PopupState | null>(null);
   const [hoveredChoice, setHoveredChoice] = useState<string | null>(null);
@@ -82,7 +83,17 @@ export function MathKeyboard({
     popupSelectionRef.current = true;
     didOpenPopupRef.current = false;
     hoveredChoiceRef.current = null;
-    insertRef.current(value);
+    if (value === 'English') {
+      setLetterLang('abc');
+      setTab('abc');
+      setShift((s) => (s === 'once' ? 'off' : s));
+    } else if (value === 'Русский') {
+      setLetterLang('rus');
+      setTab('rus');
+      setShift((s) => (s === 'once' ? 'off' : s));
+    } else {
+      insertRef.current(value);
+    }
     closePopup();
   };
 
@@ -372,7 +383,7 @@ export function MathKeyboard({
 
   const isLocallyPressed = (label: string) => pressedKey === label;
 
-  const key = (label: string, options: string[] = []) => (
+  const key = (label: string, options: string[] = [], compact = false) => (
     <button
       type="button"
       key={label}
@@ -420,7 +431,7 @@ export function MathKeyboard({
         closePopup();
       }}
       data-popup-key={options.length > 0 ? label : undefined}
-      className={`${base} touch-none relative flex min-h-10 select-none items-center justify-center px-1 text-sm font-medium ${
+      className={`${base} touch-none relative flex min-h-10 select-none items-center justify-center ${compact ? 'px-0 text-xs' : 'px-1 text-sm'} font-medium ${
         /^(?:[0-9]|,|=)$/.test(label) ? 'bg-[#E7F1F2] dark:bg-[#243D42]' : ''
       } ${isLocallyPressed(label) ? 'scale-[0.92] brightness-125 bg-slate-300/80 ring-1 ring-teal-400/50 dark:bg-teal-500/30' : ''}`}
     >
@@ -503,9 +514,20 @@ export function MathKeyboard({
         onPointerCancel={() => {
           clearHoldTimer();
         }}
+        aria-label={label === '←' ? 'Влево' : label === '→' ? 'Вправо' : undefined}
         className={`${base} flex min-h-9 items-center justify-center text-sm font-semibold ${isLocallyPressed(label) ? 'scale-[0.92] brightness-125 bg-slate-300/80 ring-1 ring-teal-400/50 dark:bg-teal-500/30' : ''}`}
       >
-        {label}
+        {label === '←' ? (
+          <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
+            <path d="M19 12H5m0 0 6-6m-6 6 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        ) : label === '→' ? (
+          <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
+            <path d="M5 12h14m0 0-6-6m6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        ) : (
+          label
+        )}
       </button>
     );
   };
@@ -547,13 +569,60 @@ export function MathKeyboard({
       className="w-full max-w-[360px] shrink-0 border-t border-[#D8ECEE] bg-[#F5FAFA] p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] dark:border-[#243D42] dark:bg-[#0B1517]"
     >
       <div className="mb-2 grid grid-cols-6 gap-1">
-        {service('abc', () =>
-          setTab((t) => {
-            const next = t === 'abc' ? 'arithmetic' : 'abc';
-            if (next === 'abc') setShift((s) => (s === 'once' ? 'off' : s));
-            return next;
-          })
-        )}
+        <button
+          type="button"
+          data-popup-key="letter-layout"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            triggerPressEffect('letter-layout');
+            didOpenPopupRef.current = false;
+            clearHoldTimer();
+            pointerStartPosRef.current = { x: e.clientX, y: e.clientY };
+            popupSelectionRef.current = false;
+            popupKeyRef.current = 'letter-layout';
+            const currentAnchor = e.currentTarget;
+
+            holdTimerRef.current = setTimeout(() => {
+              didOpenPopupRef.current = true;
+              popupOpenRef.current = true;
+              hoveredChoiceRef.current = null;
+              setHoveredChoice(null);
+              setPopup({ key: 'letter-layout', items: ['English', 'Русский'], anchorEl: currentAnchor });
+            }, 250);
+          }}
+          onPointerUp={(e) => {
+            e.preventDefault();
+            clearHoldTimer();
+            setPressedKey(null);
+            if (!didOpenPopupRef.current && !popupOpenRef.current) {
+              popupKeyRef.current = null;
+              const now = performance.now();
+              if (now - lastGeneralClickTimeRef.current >= 60) {
+                lastGeneralClickTimeRef.current = now;
+                setTab((t) => {
+                  const next = t === letterLang ? 'arithmetic' : letterLang;
+                  if (next === 'abc' || next === 'rus') setShift((s) => (s === 'once' ? 'off' : s));
+                  return next;
+                });
+              }
+            }
+          }}
+          onPointerLeave={() => {
+            clearHoldTimer();
+          }}
+          onPointerCancel={() => {
+            clearHoldTimer();
+            setPressedKey(null);
+            didOpenPopupRef.current = false;
+            closePopup();
+          }}
+          className={`${base} touch-none relative flex min-h-9 select-none items-center justify-center text-sm font-semibold ${
+            tab === 'abc' || tab === 'rus' ? 'ring-1 ring-[#0E7490] dark:ring-[#2DD4BF]' : ''
+          } ${isLocallyPressed('letter-layout') ? 'scale-[0.92] brightness-125 bg-slate-300/80 ring-1 ring-teal-400/50 dark:bg-teal-500/30' : ''}`}
+        >
+          {letterLang === 'rus' ? 'абв' : 'abc'}
+          <i className="absolute bottom-1 right-1 h-1 w-1 rounded-full bg-[#0E7490] dark:bg-[#2DD4BF]" />
+        </button>
         {service('αβγ', () =>
           setTab((t) => {
             const next = t === 'greek' ? 'arithmetic' : 'greek';
@@ -621,6 +690,39 @@ export function MathKeyboard({
                 ⇧{shift === 'lock' && <i className="absolute bottom-1 h-0.5 w-3 rounded bg-current" />}
               </button>
               {'zxcvbnm'.split('').map((v) => key(shift !== 'off' ? v.toUpperCase() : v))}
+            </div>
+          </div>
+        )}
+        {tab === 'rus' && (
+          <div className="space-y-1">
+            <div className="grid grid-cols-12 gap-0.5">
+              {'йцукенгшщзхъ'.split('').map((v) => {
+                const ch = shift !== 'off' ? v.toUpperCase() : v;
+                const opts = v === 'е' ? [shift !== 'off' ? 'Ё' : 'ё'] : [];
+                return key(ch, opts, true);
+              })}
+            </div>
+            <div className="mx-auto grid w-[92%] grid-cols-11 gap-0.5">
+              {'фывапролджэ'.split('').map((v) => key(shift !== 'off' ? v.toUpperCase() : v, [], true))}
+            </div>
+            <div className="mx-auto grid w-[84%] grid-cols-10 gap-0.5">
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  toggleShift();
+                }}
+                className={`${base} relative flex min-h-10 items-center justify-center px-0.5 text-sm font-medium ${
+                  shift === 'lock'
+                    ? 'bg-[#B8E5E8] ring-2 ring-[#0E7490] dark:bg-[#164B50]'
+                    : shift === 'once'
+                      ? 'bg-[#D8ECEE] dark:bg-[#243D42]'
+                      : ''
+                }`}
+              >
+                ⇧{shift === 'lock' && <i className="absolute bottom-1 h-0.5 w-3 rounded bg-current" />}
+              </button>
+              {'ячсмитьбю'.split('').map((v) => key(shift !== 'off' ? v.toUpperCase() : v, [], true))}
             </div>
           </div>
         )}

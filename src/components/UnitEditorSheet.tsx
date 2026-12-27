@@ -84,7 +84,7 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
             key={idx}
             onClick={(e) => { e.stopPropagation(); setCursor({ path, index: idx + 1 }); }}
             onMouseDown={(e) => e.preventDefault()}
-            className={`cursor-pointer ${node.value === ' ' ? 'inline-block w-2' : ''}`}
+            className={`cursor-pointer ${node.value === ' ' ? 'inline-block w-2' : node.value === '=' ? 'px-1' : ''}`}
           >
             {node.value === ' ' ? '\u00a0' : node.value === '-' ? '−' : node.value}
           </span>
@@ -221,7 +221,26 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
   };
 
   const key = (label: string, action: () => void, small = false) => (
-    <button type="button" key={label} onClick={action} onMouseDown={e => e.preventDefault()} className={`${base} flex min-h-9 items-center justify-center ${small ? 'text-xs' : 'text-sm font-medium'}`}>{label}</button>
+    <button
+      type="button"
+      key={label}
+      aria-label={label === '←' ? 'Влево' : label === '→' ? 'Вправо' : undefined}
+      onClick={action}
+      onMouseDown={e => e.preventDefault()}
+      className={`${base} flex min-h-9 items-center justify-center ${small ? 'text-xs' : 'text-sm font-medium'}`}
+    >
+      {label === '←' ? (
+        <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
+          <path d="M19 12H5m0 0 6-6m-6 6 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ) : label === '→' ? (
+        <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
+          <path d="M5 12h14m0 0-6-6m6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ) : (
+        label
+      )}
+    </button>
   );
   const typeLetter = (letter: string) => { chars(shift === 'off' ? letter : letter.toUpperCase()); if (shift === 'once') setShift('off'); };
   const switchLayout = (layout: 'si' | 'rus' | 'eng') => setTab(layout);

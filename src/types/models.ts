@@ -141,6 +141,7 @@ export interface Formula {
   rhsParts: MathNode[][];
   relations?: RelationOp[];
   variables: FormulaVariable[];
+  hiddenVariables?: string[];
   enabled: boolean;
   masteryCount: number;
   totalAttempts: number;

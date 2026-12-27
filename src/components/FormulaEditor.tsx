@@ -105,8 +105,34 @@ function readMatchingDraft(targetId?: string) {
   }
 }
 
+function computeInitialRemoved(
+  formula: Formula | undefined,
+  draft: { removedKeys?: unknown } | null,
+): Set<string> {
+  const set = new Set<string>();
+  if (Array.isArray(draft?.removedKeys)) {
+    for (const k of draft.removedKeys) {
+      if (typeof k === 'string') set.add(k);
+    }
+  }
+  if (formula) {
+    if (Array.isArray(formula.hiddenVariables)) {
+      for (const k of formula.hiddenVariables) set.add(k);
+    }
+    const varKeys = new Set(formula.variables.map((v) => v.tileKey));
+    const initialExtracted = extractSymbols(formulaToAst(formula));
+    for (const item of initialExtracted) {
+      if (varKeys.has(item.tileKey)) continue;
+      if (item.tileKey.startsWith('Δ') && varKeys.has(item.tileKey.slice(1))) continue;
+      set.add(item.tileKey);
+    }
+  }
+  return set;
+}
+
 export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: FormulaEditorProps) {
   const [initialDraft] = useState(() => readMatchingDraft(formula?.id));
+  const removed = useRef<Set<string>>(computeInitialRemoved(formula, initialDraft));
   const [tab, setTab] = useState<'formula' | 'description'>(() =>
     initialDraft?.tab === 'description' ? 'description' : 'formula',
   );
@@ -143,7 +169,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
   useEffect(() => {
     try {
       const draftData = {
-        formula: formula ? { id: formula.id, title: formula.title, folderId: formula.folderId, lhs: formula.lhs, rhsParts: formula.rhsParts, relations: formula.relations, variables: formula.variables, enabled: formula.enabled, masteryCount: formula.masteryCount, totalAttempts: formula.totalAttempts, correctAttempts: formula.correctAttempts } : undefined,
+        formula: formula ? { id: formula.id, title: formula.title, folderId: formula.folderId, lhs: formula.lhs, rhsParts: formula.rhsParts, relations: formula.relations, variables: formula.variables, hiddenVariables: formula.hiddenVariables, enabled: formula.enabled, masteryCount: formula.masteryCount, totalAttempts: formula.totalAttempts, correctAttempts: formula.correctAttempts } : undefined,
         defaultFolderId,
         editingId,
         ast,
@@ -151,6 +177,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
         title,
         folderId,
         variables,
+        removedKeys: [...removed.current],
       };
       localStorage.setItem('physics-formula-draft-v1', JSON.stringify(draftData));
     } catch {}
@@ -159,7 +186,6 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [unitEditor, setUnitEditor] = useState<number | null>(null);
-  const removed = useRef(new Set<string>());
   const active = useRef(tab);
   active.current = tab;
 
@@ -284,6 +310,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
       setTitle(formula.title);
       setFolderId(formula.folderId);
       setVariables(formula.variables.map((v) => ({ ...v, isAuto: !v.isManual })));
+      removed.current = computeInitialRemoved(formula, null);
       const initialCursor = { path: [], index: 0 };
       setCursor(initialCursor);
       cursorRef.current = initialCursor;
@@ -880,6 +907,11 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
         unit: v.unit.trim(),
         ...(v.isAuto === false ? { isManual: true } : {}),
       }));
+      const valueKeys = new Set(values.map((v) => v.tileKey));
+      const currentExtractedKeys = new Set(extractSymbols(ast).map((s) => s.tileKey));
+      const hiddenVariables = [...removed.current].filter(
+        (k) => currentExtractedKeys.has(k) && !valueKeys.has(k),
+      );
       await db.transaction('rw', db.formulas, db.symbols, async () => {
         for (const v of values) {
           const existing = await db.symbols.where('tileKey').equals(v.tileKey).first();
@@ -904,6 +936,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
               current.rhsParts = storedParts.slice(1);
               current.relations = relations;
               current.variables = values;
+              current.hiddenVariables = hiddenVariables;
             });
         } else {
           await db.formulas.add({
@@ -914,6 +947,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
             rhsParts: storedParts.slice(1),
             relations,
             variables: values,
+            hiddenVariables,
             enabled: true,
             masteryCount: 0,
             totalAttempts: 0,
