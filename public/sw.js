@@ -1,4 +1,4 @@
-const CACHE_NAME = 'physics-trainer-v17';
+const CACHE_NAME = 'physics-trainer-__SW_VERSION__';
 const APP_SHELL = [
   './',
   './index.html',
@@ -13,8 +13,15 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL))
-      .catch(() => undefined)
+      .then((cache) =>
+        Promise.all(
+          APP_SHELL.map((asset) =>
+            fetch(asset, { cache: 'reload' })
+              .then((response) => (response.ok ? cache.put(asset, response) : undefined))
+              .catch(() => undefined)
+          )
+        )
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -36,10 +43,11 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith('/sw.js')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request.url, { cache: 'no-cache' })
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
@@ -47,21 +55,36 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(async () => (await caches.match('./index.html')) || (await caches.match('./')))
+        .catch(async () => (await caches.match('./index.html')) || (await caches.match('./')) || Response.error())
+    );
+    return;
+  }
+
+  if (url.pathname.includes('/assets/')) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request).then((response) => {
+          if (response.ok && response.type === 'basic') {
+            const copy = response.clone();
+            void caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        });
+      })
     );
     return;
   }
 
   event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) return cached;
-      return fetch(request).then((response) => {
+    fetch(request.url, { cache: 'no-cache' })
+      .then((response) => {
         if (response.ok && response.type === 'basic') {
           const copy = response.clone();
           void caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
         }
         return response;
-      });
-    })
+      })
+      .catch(async () => (await caches.match(request)) || Response.error())
   );
 });
