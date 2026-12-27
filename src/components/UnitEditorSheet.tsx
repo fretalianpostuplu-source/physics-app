@@ -72,6 +72,7 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
   const chars = (value: string) => insert({ type: 'char', value });
   const move = (direction: 'left' | 'right') => setCursor((c) => moveCursor(ast, c, direction));
   const erase = () => { const next = clone(ast); const nextCursor = backspaceAt(next, cursor); setAst(next); setCursor(nextCursor); };
+
   const render = (nodes: Slot, path: string[] = []): ReactNode => {
     const isCurrentSlot = cursor.path.join('/') === path.join('/');
     const caret = (idx: number, keyId: string) =>
@@ -112,6 +113,22 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
             >
               {render(node.den, [...path, `${idx}:den`])}
             </span>
+          </span>
+        );
+      }
+      if (node.type === 'paren') {
+        const open = node.bracket === 'square' ? '[' : '(';
+        const close = node.bracket === 'square' ? ']' : ')';
+        return (
+          <span
+            key={idx}
+            onClick={(e) => { e.stopPropagation(); setCursor({ path: [...path, `${idx}:body`], index: node.body.length }); }}
+            onMouseDown={(e) => e.preventDefault()}
+            className="inline-flex items-center cursor-pointer"
+          >
+            <span>{open}</span>
+            {render(node.body, [...path, `${idx}:body`])}
+            <span>{close}</span>
           </span>
         );
       }
@@ -202,17 +219,78 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
       </span>
     );
   };
- const key=(label:string,action:()=>void,small=false)=><button type="button" key={label} onClick={action} onMouseDown={e=>e.preventDefault()} className={`${base} flex min-h-9 items-center justify-center ${small?'text-xs':'text-sm font-medium'}`}>{label}</button>;
- const typeLetter=(letter:string)=>{chars(shift==='off'?letter:letter.toUpperCase());if(shift==='once')setShift('off');};
- const switchLayout=(layout:'si'|'rus'|'eng')=>setTab(layout);
- const toggleShift=()=>setShift(current=>current==='off'?'once':current==='once'?'locked':'off');
- const shiftKey=<button type="button" onClick={toggleShift} onMouseDown={e=>e.preventDefault()} className={`${base} relative flex min-h-9 items-center justify-center px-1 text-sm font-medium ${shift==='locked'?'bg-[#B8E5E8] ring-2 ring-[#0E7490] dark:bg-[#164B50]':shift==='once'?'bg-[#D8ECEE] dark:bg-[#243D42]':''}`}>⇧{shift==='locked'&&<i className="absolute bottom-1 h-0.5 w-3 rounded bg-current"/>}</button>;
- const letterKey=(letter:string)=><button type="button" key={letter} onClick={()=>typeLetter(letter)} onMouseDown={e=>e.preventDefault()} className={`${base} flex min-h-9 items-center justify-center px-0.5 text-xs font-medium`}>{shift==='off'?letter:letter.toUpperCase()}</button>;
- const space=key('Пробел',()=>chars(' '));
- return <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/40" onClick={handleClose}><section role="dialog" aria-modal="true" aria-label="Единица измерения" onClick={e=>e.stopPropagation()} className="flex max-h-[88dvh] w-full max-w-[360px] flex-col overflow-y-auto rounded-t-3xl border border-[#D8ECEE] bg-[#F5FAFA] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-[#102A2E] shadow-2xl dark:border-[#243D42] dark:bg-[#0B1517] dark:text-[#E6F4F5]">
-  <div className="mb-3 flex items-center justify-between"><h2 className="font-semibold">Единица измерения</h2><button type="button" onClick={handleDone} onMouseDown={e=>e.preventDefault()} className="rounded-xl bg-[#0E6B74] px-4 py-2 text-sm font-semibold text-white dark:bg-[#14B8A6] dark:text-[#0B1517]">Готово</button></div>
-  <div className="mb-3 flex min-h-20 items-center justify-center rounded-2xl border border-[#D8ECEE] bg-white px-4 py-3 text-xl dark:border-[#243D42] dark:bg-[#162629] cursor-pointer" onClick={()=>setCursor({path:[],index:ast.length})} onMouseDown={e=>e.preventDefault()}>{ast.length?render(ast):<span className="inline-flex items-center gap-2"><i className="h-[1.15em] w-[2px] shrink-0 animate-pulse bg-[#0E7490]"/><span className="text-sm text-[#8FA9AD]">Единица измерения</span></span>}</div>
-  <div className="mb-2 grid grid-cols-7 gap-1">{key('СИ',()=>switchLayout('si'),true)}{key('RUS',()=>switchLayout('rus'),true)}{key('ENG',()=>switchLayout('eng'),true)}{key('AC',()=>{setAst([]);setCursor({path:[],index:0});},true)}{key('←',()=>move('left'),true)}{key('→',()=>move('right'),true)}{key('⌫',erase,true)}</div>
-  {tab==='si'?<><div className="grid grid-cols-6 gap-1"><button type="button" aria-label="Вставить дробь" onClick={()=>insert({type:'frac',num:[],den:[]})} onMouseDown={e=>e.preventDefault()} className={`${base} flex min-h-9 items-center justify-center`}><svg viewBox="0 0 24 24" className="h-6 w-6"><rect x="8" y="1" width="8" height="7" rx="1" fill="none" stroke="currentColor" strokeDasharray="2 1.5"/><path d="M3 12h18" stroke="currentColor" strokeWidth="1.5"/><rect x="8" y="16" width="8" height="7" rx="1" fill="none" stroke="currentColor" strokeDasharray="2 1.5"/></svg></button>{key('□ⁿ',()=>insert({type:'sup',body:[]}))}{key('·',()=>chars('·'))}{key('°',()=>chars('°'))}{key('%',()=>chars('%'))}{key('0',()=>chars('0'))}{['1','2','3','4','5','6','7','8','9'].map(v=>key(v,()=>chars(v)))}{units.map(v=>key(v,()=>chars(v),true))}{key('=',()=>chars('='))}</div><div className="mt-1 grid grid-cols-1">{space}</div></>:<><div className="space-y-1">{tab==='rus'?<><div className="grid grid-cols-12 gap-1">{'йцукенгшщзхъ'.split('').map(letterKey)}</div><div className="mx-auto grid w-[92%] grid-cols-11 gap-1">{'фывапролджэ'.split('').map(letterKey)}</div><div className="mx-auto grid w-[84%] grid-cols-10 gap-1">{shiftKey}{'ячсмитьбю'.split('').map(letterKey)}</div></>:<><div className="grid grid-cols-10 gap-1">{'qwertyuiop'.split('').map(letterKey)}</div><div className="mx-auto grid w-[90%] grid-cols-9 gap-1">{'asdfghjkl'.split('').map(letterKey)}</div><div className="mx-auto grid w-[80%] grid-cols-8 gap-1">{shiftKey}{'zxcvbnm'.split('').map(letterKey)}</div></>}</div><div className="mt-1 grid grid-cols-1">{space}</div></>}
-  </section></div>;
+
+  const key = (label: string, action: () => void, small = false) => (
+    <button type="button" key={label} onClick={action} onMouseDown={e => e.preventDefault()} className={`${base} flex min-h-9 items-center justify-center ${small ? 'text-xs' : 'text-sm font-medium'}`}>{label}</button>
+  );
+  const typeLetter = (letter: string) => { chars(shift === 'off' ? letter : letter.toUpperCase()); if (shift === 'once') setShift('off'); };
+  const switchLayout = (layout: 'si' | 'rus' | 'eng') => setTab(layout);
+  const toggleShift = () => setShift(current => current === 'off' ? 'once' : current === 'once' ? 'locked' : 'off');
+  const shiftKey = <button type="button" onClick={toggleShift} onMouseDown={e => e.preventDefault()} className={`${base} relative flex min-h-9 items-center justify-center px-1 text-sm font-medium ${shift === 'locked' ? 'bg-[#B8E5E8] ring-2 ring-[#0E7490] dark:bg-[#164B50]' : shift === 'once' ? 'bg-[#D8ECEE] dark:bg-[#243D42]' : ''}`}>⇧{shift === 'locked' && <i className="absolute bottom-1 h-0.5 w-3 rounded bg-current" />}</button>;
+  const letterKey = (letter: string) => <button type="button" key={letter} onClick={() => typeLetter(letter)} onMouseDown={e => e.preventDefault()} className={`${base} flex min-h-9 items-center justify-center px-0.5 text-xs font-medium`}>{shift === 'off' ? letter : letter.toUpperCase()}</button>;
+  const space = key('Пробел', () => chars(' '));
+
+  return (
+    <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/40" onClick={handleClose}>
+      <section role="dialog" aria-modal="true" aria-label="Единица измерения" onClick={e => e.stopPropagation()} className="flex max-h-[88dvh] w-full max-w-[360px] flex-col overflow-y-auto rounded-t-3xl border border-[#D8ECEE] bg-[#F5FAFA] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-[#102A2E] shadow-2xl dark:border-[#243D42] dark:bg-[#0B1517] dark:text-[#E6F4F5]">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="font-semibold">Единица измерения</h2>
+          <button type="button" onClick={handleDone} onMouseDown={e => e.preventDefault()} className="rounded-xl bg-[#0E6B74] px-4 py-2 text-sm font-semibold text-white dark:bg-[#14B8A6] dark:text-[#0B1517]">Готово</button>
+        </div>
+        <div className="mb-3 flex min-h-20 items-center justify-center overflow-x-auto rounded-2xl border border-[#D8ECEE] bg-white px-4 py-3 text-xl dark:border-[#243D42] dark:bg-[#162629] cursor-pointer" onClick={() => setCursor({ path: [], index: ast.length })} onMouseDown={e => e.preventDefault()}>
+          {ast.length ? render(ast) : <span className="inline-flex items-center gap-2"><i className="h-[1.15em] w-[2px] shrink-0 animate-pulse bg-[#0E7490]" /><span className="text-sm text-[#8FA9AD]">Единица измерения</span></span>}
+        </div>
+        <div className="mb-2 grid grid-cols-7 gap-1">
+          {key('СИ', () => switchLayout('si'), true)}
+          {key('RUS', () => switchLayout('rus'), true)}
+          {key('ENG', () => switchLayout('eng'), true)}
+          {key('AC', () => { setAst([]); setCursor({ path: [], index: 0 }); }, true)}
+          {key('←', () => move('left'), true)}
+          {key('→', () => move('right'), true)}
+          {key('⌫', erase, true)}
+        </div>
+        {tab === 'si' ? (
+          <>
+            <div className="grid grid-cols-6 gap-1">
+              <button type="button" aria-label="Вставить дробь" onClick={() => insert({ type: 'frac', num: [], den: [] })} onMouseDown={e => e.preventDefault()} className={`${base} flex min-h-9 items-center justify-center`}>
+                <svg viewBox="0 0 24 24" className="h-6 w-6">
+                  <rect x="8" y="1" width="8" height="7" rx="1" fill="none" stroke="currentColor" strokeDasharray="2 1.5" />
+                  <path d="M3 12h18" stroke="currentColor" strokeWidth="1.5" />
+                  <rect x="8" y="16" width="8" height="7" rx="1" fill="none" stroke="currentColor" strokeDasharray="2 1.5" />
+                </svg>
+              </button>
+              {key('□ⁿ', () => insert({ type: 'sup', body: [] }))}
+              {key('·', () => chars('·'))}
+              {key('−', () => chars('−'))}
+              {key('(□)', () => insert({ type: 'paren', body: [] }))}
+              {key('°', () => chars('°'))}
+              {key('%', () => chars('%'))}
+              {['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map(v => key(v, () => chars(v)))}
+              {units.map(v => key(v, () => chars(v), true))}
+            </div>
+            <div className="mt-1 grid grid-cols-1">{space}</div>
+          </>
+        ) : (
+          <>
+            <div className="space-y-1">
+              {tab === 'rus' ? (
+                <>
+                  <div className="grid grid-cols-12 gap-1">{'йцукенгшщзхъ'.split('').map(letterKey)}</div>
+                  <div className="mx-auto grid w-[92%] grid-cols-11 gap-1">{'фывапролджэ'.split('').map(letterKey)}</div>
+                  <div className="mx-auto grid w-[84%] grid-cols-10 gap-1">{shiftKey}{'ячсмитьбю'.split('').map(letterKey)}</div>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-10 gap-1">{'qwertyuiop'.split('').map(letterKey)}</div>
+                  <div className="mx-auto grid w-[90%] grid-cols-9 gap-1">{'asdfghjkl'.split('').map(letterKey)}</div>
+                  <div className="mx-auto grid w-[80%] grid-cols-8 gap-1">{shiftKey}{'zxcvbnm'.split('').map(letterKey)}</div>
+                </>
+              )}
+            </div>
+            <div className="mt-1 grid grid-cols-1">{space}</div>
+          </>
+        )}
+      </section>
+    </div>
+  );
 }

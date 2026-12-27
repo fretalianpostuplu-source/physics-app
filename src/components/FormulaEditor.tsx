@@ -15,7 +15,7 @@ import {
   insertAt,
   moveCursor,
   normalizeSymbolKey,
-  splitEquation as splitVisualEquation,
+  splitRelationEquation,
   toMathNodes,
   type Cursor,
   type MathNode as VisualNode,
@@ -82,79 +82,51 @@ function hasVisualVector(nodes: Slot): boolean {
   return false;
 }
 
+function formulaToAst(formula: Formula): Slot {
+  const out: Slot = [...fromMathNodes(formula.lhs)];
+  formula.rhsParts.forEach((part, i) => {
+    out.push({ type: 'char', value: formula.relations?.[i] ?? '=' });
+    out.push(...fromMathNodes(part));
+  });
+  return out;
+}
+
+function readMatchingDraft(targetId?: string) {
+  try {
+    const raw = localStorage.getItem('physics-formula-draft-v1');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed) return null;
+    const draftId = parsed.editingId ?? parsed.formula?.id;
+    if ((draftId ?? undefined) !== (targetId ?? undefined)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: FormulaEditorProps) {
-  const [tab, setTab] = useState<'formula' | 'description'>(() => {
-    try {
-      const draft = localStorage.getItem('physics-formula-draft-v1');
-      if (draft) {
-        const parsed = JSON.parse(draft);
-        if (parsed && parsed.tab) return parsed.tab;
-      }
-    } catch {}
-    return 'formula';
-  });
-  const [title, setTitle] = useState(() => {
-    try {
-      const draft = localStorage.getItem('physics-formula-draft-v1');
-      if (draft) {
-        const parsed = JSON.parse(draft);
-        if (parsed && typeof parsed.title === 'string') return parsed.title;
-      }
-    } catch {}
-    return formula?.title ?? '';
-  });
-  const [folderId, setFolderId] = useState(() => {
-    try {
-      const draft = localStorage.getItem('physics-formula-draft-v1');
-      if (draft) {
-        const parsed = JSON.parse(draft);
-        if (parsed && typeof parsed.folderId === 'string') return parsed.folderId;
-      }
-    } catch {}
-    return formula?.folderId ?? defaultFolderId ?? '';
-  });
-  const [variables, setVariables] = useState<EditorVariable[]>(() => {
-    try {
-      const draft = localStorage.getItem('physics-formula-draft-v1');
-      if (draft) {
-        const parsed = JSON.parse(draft);
-        if (parsed && Array.isArray(parsed.variables)) return parsed.variables;
-      }
-    } catch {}
-    return formula?.variables ?? [];
-  });
-  const [ast, setAst] = useState<Slot>(() => {
-    try {
-      const draft = localStorage.getItem('physics-formula-draft-v1');
-      if (draft) {
-        const parsed = JSON.parse(draft);
-        if (parsed && Array.isArray(parsed.ast)) return parsed.ast;
-      }
-    } catch {}
-    return formula
-      ? [
-          ...fromMathNodes(formula.lhs),
-          { type: 'char' as const, value: '=' },
-          ...formula.rhsParts.flatMap((part, i) =>
-            i ? [{ type: 'char' as const, value: '=' } as VisualNode, ...fromMathNodes(part)] : fromMathNodes(part),
-          ),
-        ]
-      : [];
-  });
+  const [initialDraft] = useState(() => readMatchingDraft(formula?.id));
+  const [tab, setTab] = useState<'formula' | 'description'>(() =>
+    initialDraft?.tab === 'description' ? 'description' : 'formula',
+  );
+  const [title, setTitle] = useState(() =>
+    typeof initialDraft?.title === 'string' ? initialDraft.title : (formula?.title ?? ''),
+  );
+  const [folderId, setFolderId] = useState(() =>
+    typeof initialDraft?.folderId === 'string' ? initialDraft.folderId : (formula?.folderId ?? defaultFolderId ?? ''),
+  );
+  const [variables, setVariables] = useState<EditorVariable[]>(() =>
+    Array.isArray(initialDraft?.variables) ? initialDraft.variables : (formula?.variables ?? []),
+  );
+  const [ast, setAst] = useState<Slot>(() =>
+    Array.isArray(initialDraft?.ast) ? initialDraft.ast : (formula ? formulaToAst(formula) : []),
+  );
   const [cursor, setCursor] = useState<Cursor>({ path: [], index: 0 });
   const astRef = useRef(ast);
   const cursorRef = useRef(cursor);
 
-  const editingId = formula?.id ?? (function() {
-    try {
-      const draft = localStorage.getItem('physics-formula-draft-v1');
-      if (draft) {
-        const parsed = JSON.parse(draft);
-        if (parsed && parsed.editingId) return parsed.editingId;
-      }
-    } catch {}
-    return undefined;
-  })();
+  const editingId = formula?.id;
 
   useEffect(() => {
     astRef.current = ast;
@@ -168,7 +140,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
   useEffect(() => {
     try {
       const draftData = {
-        formula: formula ? { id: formula.id, title: formula.title, folderId: formula.folderId, lhs: formula.lhs, rhsParts: formula.rhsParts, variables: formula.variables, enabled: formula.enabled, masteryCount: formula.masteryCount, totalAttempts: formula.totalAttempts, correctAttempts: formula.correctAttempts } : undefined,
+        formula: formula ? { id: formula.id, title: formula.title, folderId: formula.folderId, lhs: formula.lhs, rhsParts: formula.rhsParts, relations: formula.relations, variables: formula.variables, enabled: formula.enabled, masteryCount: formula.masteryCount, totalAttempts: formula.totalAttempts, correctAttempts: formula.correctAttempts } : undefined,
         defaultFolderId,
         editingId,
         ast,
@@ -280,17 +252,16 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
     setCursor(nextCursor);
   };
 
+  const initializedFormulaIdRef = useRef<string | undefined>(formula?.id);
   useEffect(() => {
-    if (formula) {
-      const initialAst = [
-        ...fromMathNodes(formula.lhs),
-        { type: 'char' as const, value: '=' },
-        ...formula.rhsParts.flatMap((part, i) =>
-          i ? [{ type: 'char' as const, value: '=' } as VisualNode, ...fromMathNodes(part)] : fromMathNodes(part),
-        ),
-      ];
+    if (formula && initializedFormulaIdRef.current !== formula.id) {
+      initializedFormulaIdRef.current = formula.id;
+      const initialAst = formulaToAst(formula);
       setAst(initialAst);
       astRef.current = initialAst;
+      setTitle(formula.title);
+      setFolderId(formula.folderId);
+      setVariables(formula.variables);
       const initialCursor = { path: [], index: 0 };
       setCursor(initialCursor);
       cursorRef.current = initialCursor;
@@ -370,7 +341,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
           let view: ReactNode;
           switch (n.type) {
             case 'char': {
-              const isOp = ['=', '+', '−', '-', '·', '±'].includes(n.value);
+              const isOp = ['=', '<', '>', '≤', '≥', '≈', '≠', '+', '−', '-', '·', '×', '±'].includes(n.value);
               const isWord = n.value.length > 1;
               view = (
                 <span
@@ -862,9 +833,9 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
       setTab('description');
       return;
     }
-    const parts = splitVisualEquation(ast);
+    const { parts, relations } = splitRelationEquation(ast);
     if (parts.length < 2 || parts.some((p) => !p.length)) {
-      setError('Добавьте знак равенства и обе части формулы.');
+      setError('Добавьте знак равенства или неравенства и обе части формулы.');
       setTab('formula');
       return;
     }
@@ -908,6 +879,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
               current.title = title.trim();
               current.lhs = storedParts[0];
               current.rhsParts = storedParts.slice(1);
+              current.relations = relations;
               current.variables = values;
             });
         } else {
@@ -917,6 +889,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
             title: title.trim(),
             lhs: storedParts[0],
             rhsParts: storedParts.slice(1),
+            relations,
             variables: values,
             enabled: true,
             masteryCount: 0,
@@ -990,8 +963,10 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
       {tab === 'formula' ? (
         <>
           <main className="min-h-0 flex-1 overflow-y-auto p-3">
-            <div className="relative flex min-h-40 items-center justify-center overflow-auto rounded-2xl border border-[#D8ECEE] bg-white px-5 py-8 text-2xl text-black shadow-sm dark:border-[#243D42] dark:bg-[#162629] dark:text-white">
-              {renderSlot(ast, [])}
+            <div className="relative flex min-h-40 items-center overflow-auto rounded-2xl border border-[#D8ECEE] bg-white px-5 py-8 text-2xl text-black shadow-sm dark:border-[#243D42] dark:bg-[#162629] dark:text-white">
+              <div className="w-max min-w-full flex items-center justify-center">
+                {renderSlot(ast, [])}
+              </div>
             </div>
           </main>
           <MathKeyboard
@@ -1119,6 +1094,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
       {unitEditor !== null && (
         <UnitEditorSheet
           unit={variables[unitEditor]?.unit ?? ''}
+          unitIndex={unitEditor}
           onClose={() => setUnitEditor(null)}
           onDone={(unit) => {
             patchVariable(unitEditor, { unit });

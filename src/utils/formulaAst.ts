@@ -1,4 +1,11 @@
-import type { MathNode as StoredNode } from '../types/models';
+import type { MathNode as StoredNode, MathOperatorNode, RelationOp } from '../types/models';
+
+export type { RelationOp };
+export const RELATION_OPS: readonly RelationOp[] = ['=', '<', '>', '≤', '≥', '≈', '≠'];
+export function isRelationOp(value: string): value is RelationOp {
+  return (RELATION_OPS as readonly string[]).includes(value);
+}
+
 export type Slot = MathNode[];
 export interface CharNode { type: 'char'; value: string }
 export interface FuncNode { type: 'func'; name: 'sin' | 'cos' | 'tg' | 'ctg' | 'ln' | 'lg' | 'log' | 'arcsin' | 'arccos' | 'arctg' | 'arcctg' | 'sinh' | 'cosh' | 'tanh' | 'coth'; base?: Slot; arg: Slot }
@@ -52,7 +59,7 @@ export function serializeAst(nodes: Slot): string {
 }
 
 const aliases: Record<string, string> = { alpha: 'α', beta: 'β', gamma: 'γ', Delta: 'Δ', epsilon: 'ε', eta: 'η', lambda: 'λ', mu: 'μ', nu: 'ν', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', phi: 'φ', omega: 'ω', Omega: 'Ω' };
-const tokenRegex = /(?:lambda|alpha|beta|gamma|Delta|epsilon|eta|nu|mu|pi|rho|sigma|tau|phi|omega|Omega|frac|sqrt|root|vec|abs|arcsin|arccos|arcctg|arctg|sinh|cosh|tanh|coth|sin|cos|ctg|tg|log|ln|lg|diff|integral|int|limit|lim|sum|\d+(?:\.\d+)?|[A-Za-z]|[\p{Script=Greek}]|[\p{Script=Cyrillic}]|[\s=+\-−·*,/^_()\[\]|±∞√°%→])/gu;
+const tokenRegex = /(?:lambda|alpha|beta|gamma|Delta|epsilon|eta|nu|mu|pi|rho|sigma|tau|phi|omega|Omega|frac|sqrt|root|vec|abs|arcsin|arccos|arcctg|arctg|sinh|cosh|tanh|coth|sin|cos|ctg|tg|log|ln|lg|diff|integral|int|limit|lim|sum|\d+(?:\.\d+)?|[A-Za-z]|[\p{Script=Greek}]|[\p{Script=Cyrillic}]|[\s=+\-−·×*,/^_()\[\]|±∞√°%→<>≤≥≈≠!'])/gu;
 
 export function deserializeAst(text: string): Slot {
   const tokens: string[] = []; let end = 0;
@@ -63,7 +70,7 @@ export function deserializeAst(text: string): Slot {
   const seq = (stops: string[] = []): Slot => {
     const a: Slot = []; while (p < tokens.length && !stops.includes(peek())) {
       const t = take();
-      if (['=', '+', '-', '−', '·', ','].includes(t)) { a.push({ type: 'char', value: t }); continue; }
+      if (['=', '<', '>', '≤', '≥', '≈', '≠', '+', '-', '−', '·', '×', '±', ','].includes(t)) { a.push({ type: 'char', value: t }); continue; }
       if (t === '^' || t === '_') { let body: Slot; if (peek() === '(') { take(); body = seq([')']); expect(')'); } else body = [atom(take())]; a.push({ type: t === '^' ? 'sup' : 'sub', body }); continue; }
       p--; a.push(atom());
     } return a;
@@ -124,24 +131,44 @@ export function fromMathNodes(nodes: StoredNode[]): Slot {
   const out: Slot = [];
   for (const n of nodes) {
     if (n.type === 'symbol') {
-      const body: Slot = [{ type: 'char', value: n.base }];
-      if (n.sub) body.push({ type: 'sub', body: fromMathNodes(n.sub) });
-      if (n.sup) body.push({ type: 'sup', body: fromMathNodes(n.sup) });
-      if (n.abs) out.push({ type: 'abs', body });
-      else if (n.vector) out.push({ type: 'vec', body });
-      else out.push(...body);
+      if (n.prefix) out.push({ type: 'char', value: n.prefix });
+      const baseSlot: Slot = n.base ? [{ type: 'char', value: n.base }] : [];
+      if (n.abs) {
+        const absBody: Slot = n.vector ? [{ type: 'vec', body: baseSlot }] : [...baseSlot];
+        if (n.sub) absBody.push({ type: 'sub', body: fromMathNodes(n.sub) });
+        out.push({ type: 'abs', body: absBody });
+        if (n.sup) out.push({ type: 'sup', body: fromMathNodes(n.sup) });
+      } else {
+        if (n.vector) out.push({ type: 'vec', body: baseSlot });
+        else out.push(...baseSlot);
+        if (n.sub) out.push({ type: 'sub', body: fromMathNodes(n.sub) });
+        if (n.sup) out.push({ type: 'sup', body: fromMathNodes(n.sup) });
+      }
+    } else if (n.type === 'vec') {
+      out.push({ type: 'vec', body: fromMathNodes(n.content) });
+      if (n.sub) out.push({ type: 'sub', body: fromMathNodes(n.sub) });
+      if (n.sup) out.push({ type: 'sup', body: fromMathNodes(n.sup) });
     } else if (n.type === 'operator') {
       out.push({ type: 'char', value: n.value === '-' ? '−' : n.value });
     } else if (n.type === 'fraction') {
       out.push({ type: 'frac', num: fromMathNodes(n.num), den: fromMathNodes(n.den) });
+      if (n.sup) out.push({ type: 'sup', body: fromMathNodes(n.sup) });
     } else if (n.type === 'root') {
       out.push({ type: 'sqrt', ...(n.index ? { index: fromMathNodes(n.index) } : {}), body: fromMathNodes(n.content) });
+      if (n.sup) out.push({ type: 'sup', body: fromMathNodes(n.sup) });
     } else if (n.type === 'parens') {
-      out.push(
-        n.kind === 'abs'
-          ? { type: 'abs', body: fromMathNodes(n.content) }
-          : { type: 'paren', body: fromMathNodes(n.content), ...(n.kind === 'square' ? { bracket: 'square' as const } : {}) },
-      );
+      if (n.kind === 'round' && n.content.length === 0 && (n.sup || n.sub)) {
+        if (n.sub) out.push({ type: 'sub', body: fromMathNodes(n.sub) });
+        if (n.sup) out.push({ type: 'sup', body: fromMathNodes(n.sup) });
+      } else {
+        out.push(
+          n.kind === 'abs'
+            ? { type: 'abs', body: fromMathNodes(n.content) }
+            : { type: 'paren', body: fromMathNodes(n.content), ...(n.kind === 'square' ? { bracket: 'square' as const } : {}) },
+        );
+        if (n.sub) out.push({ type: 'sub', body: fromMathNodes(n.sub) });
+        if (n.sup) out.push({ type: 'sup', body: fromMathNodes(n.sup) });
+      }
     } else if (n.type === 'func') {
       out.push({
         type: 'func',
@@ -149,6 +176,7 @@ export function fromMathNodes(nodes: StoredNode[]): Slot {
         ...(n.base ? { base: fromMathNodes(n.base) } : {}),
         arg: fromMathNodes(n.arg),
       });
+      if (n.sup) out.push({ type: 'sup', body: fromMathNodes(n.sup) });
     } else if (n.type === 'diff') {
       out.push({ type: 'diff', target: fromMathNodes(n.target), ...(n.variable ? { variable: fromMathNodes(n.variable) } : {}) });
     } else if (n.type === 'integral') {
@@ -175,8 +203,8 @@ function toStored(nodes: Slot): StoredNode[] {
   const out: StoredNode[] = [];
   for (const n of nodes) {
     if (n.type === 'char') {
-      if (['=', '+', '−', '-', '·', '±'].includes(n.value)) {
-        out.push({ id: nodeId(), type: 'operator', value: (n.value === '−' ? '-' : n.value) as '+' | '-' | '±' | '·' | '=' });
+      if (['=', '<', '>', '≤', '≥', '≈', '≠', '+', '−', '-', '·', '×', '±'].includes(n.value)) {
+        out.push({ id: nodeId(), type: 'operator', value: (n.value === '−' ? '-' : n.value) as MathOperatorNode['value'] });
       } else {
         out.push({ id: nodeId(), type: 'symbol', base: n.value });
       }
@@ -208,25 +236,53 @@ function toStored(nodes: Slot): StoredNode[] {
       out.push({ id: nodeId(), type: 'limit', variable: toStored(n.variable), to: toStored(n.to), target: toStored(n.target) });
     } else if (n.type === 'vec') {
       const body = toStored(n.body);
-      if (body[0]?.type === 'symbol') out.push({ ...body[0], vector: true });
-      else out.push({ id: nodeId(), type: 'parens', kind: 'round', content: body });
+      if (body.length === 1 && body[0]?.type === 'symbol') {
+        out.push({ ...body[0], vector: true });
+      } else {
+        out.push({ id: nodeId(), type: 'vec', content: body });
+      }
     } else if (n.type === 'sup' || n.type === 'sub') {
       const prev = out[out.length - 1];
-      if (prev?.type === 'symbol') prev[n.type === 'sup' ? 'sup' : 'sub'] = toStored(n.body);
-      else out.push({ id: nodeId(), type: 'parens', kind: 'round', content: [], [n.type === 'sup' ? 'sup' : 'sub']: toStored(n.body) });
+      const storedBody = toStored(n.body);
+      const field = n.type === 'sup' ? 'sup' : 'sub';
+      if (prev && (prev.type === 'symbol' || prev.type === 'parens' || prev.type === 'vec')) {
+        prev[field] = storedBody;
+      } else if (n.type === 'sup' && prev && (prev.type === 'func' || prev.type === 'root' || prev.type === 'fraction')) {
+        prev.sup = storedBody;
+      } else {
+        out.push({ id: nodeId(), type: 'symbol', base: '', [field]: storedBody });
+      }
     }
   }
   return out;
 }
 
 export function toMathNodes(nodes: Slot): StoredNode[] { return toStored(nodes); }
-export function splitEquation(nodes: Slot): Slot[] { const parts: Slot[] = [[]]; for (const n of nodes) n.type === 'char' && n.value === '=' ? parts.push([]) : parts[parts.length - 1].push(n); return parts; }
+
+export function splitRelationEquation(nodes: Slot): { parts: Slot[]; relations: RelationOp[] } {
+  const parts: Slot[] = [[]];
+  const relations: RelationOp[] = [];
+  for (const n of nodes) {
+    if (n.type === 'char' && isRelationOp(n.value)) {
+      relations.push(n.value);
+      parts.push([]);
+    } else {
+      parts[parts.length - 1].push(n);
+    }
+  }
+  return { parts, relations };
+}
+
+export function splitEquation(nodes: Slot): Slot[] {
+  return splitRelationEquation(nodes).parts;
+}
 
 export function normalizeSymbolKey(raw: string): string {
   let s = raw.trim();
   while (s.startsWith('|') && s.endsWith('|') && s.length > 2) s = s.slice(1, -1).trim();
   if (s.startsWith('abs(') && s.endsWith(')')) s = s.slice(4, -1).trim();
-  if (s.startsWith('vec(') && s.endsWith(')')) s = s.slice(4, -1).trim();
+  if (s.startsWith('Δvec(') && s.endsWith(')')) s = 'Δ' + s.slice(5, -1).trim();
+  else if (s.startsWith('vec(') && s.endsWith(')')) s = s.slice(4, -1).trim();
   s = s.replace(/\^\([^)]*\)|\^[^\s_]+/g, '');
   s = s.replace(/_\([^)]*\)|_[^\s^]+/g, '');
   return s.trim();
@@ -236,23 +292,82 @@ function isPureNumericSlot(slot: Slot): boolean {
   return slot.length > 0 && slot.every(n => n.type === 'char' && /^[0-9.,+\-−]$/.test(n.value));
 }
 
+const NON_VAR_TOKENS = new Set([
+  '=', '<', '>', '≤', '≥', '≈', '≠',
+  '+', '−', '-', '·', '×', '±', '/', '÷',
+  ',', '…', '.', '%', '°', '!', '∞', '→', "'",
+  'const', 'rad',
+]);
+
+function isNonVariableChar(value: string): boolean {
+  const v = value.trim();
+  return !v || NON_VAR_TOKENS.has(v) || /^[0-9]+(?:[.,][0-9]+)?$/.test(v);
+}
+
 export function extractSymbols(nodes: Slot): Array<{ tileKey: string; node: StoredNode }> {
   const found = new Map<string, { tileKey: string; node: StoredNode }>();
   const add = (tileKey: string, node: StoredNode) => { if (tileKey && !found.has(tileKey)) found.set(tileKey, { tileKey, node }); };
+
+  const collectTrailing = (slot: Slot, startIndex: number): { subs: SubNode[]; endIndex: number } => {
+    const subs: SubNode[] = [];
+    let idx = startIndex;
+    while (slot[idx + 1]?.type === 'sub' || slot[idx + 1]?.type === 'sup') {
+      const next = slot[++idx];
+      if (next.type === 'sub') {
+        subs.push(next);
+      } else if (next.type === 'sup' && !isPureNumericSlot(next.body)) {
+        walk(next.body);
+      }
+    }
+    return { subs, endIndex: idx };
+  };
+
   const walk = (slot: Slot, vector = false) => {
     for (let i = 0; i < slot.length; i++) {
       const n = slot[i];
       if (n.type === 'char') {
-        if (['=', '+', '−', '-', '·', '±', ',', '…'].includes(n.value) || /^[0-9]$/.test(n.value)) continue;
-        const subs: SubNode[] = [];
-        while (slot[i + 1]?.type === 'sub' || slot[i + 1]?.type === 'sup') {
-          const next = slot[++i];
-          if (next.type === 'sub') {
-            subs.push(next);
-          } else if (next.type === 'sup' && !isPureNumericSlot(next.body)) {
-            walk(next.body);
+        if (isNonVariableChar(n.value)) continue;
+
+        if (n.value === 'Δ' && !vector) {
+          const next = slot[i + 1];
+          if (next?.type === 'char' && !isNonVariableChar(next.value) && next.value !== 'Δ') {
+            i++;
+            const { subs, endIndex } = collectTrailing(slot, i);
+            i = endIndex;
+            const node = toStored([{ type: 'char', value: next.value }, ...subs])[0];
+            const subSuffix = subs.map(s => `_${serializeAst(s.body)}`).join('');
+            if (node?.type === 'symbol') {
+              add(`Δ${next.value}${subSuffix}`, { ...node, prefix: 'Δ' });
+            }
+            continue;
+          }
+          if (next?.type === 'vec') {
+            i++;
+            const { subs, endIndex } = collectTrailing(slot, i);
+            i = endIndex;
+            const subSuffix = subs.map(s => `_${serializeAst(s.body)}`).join('');
+            if (next.body.length === 1 && next.body[0].type === 'char' && !isNonVariableChar(next.body[0].value)) {
+              const charVal = next.body[0].value;
+              const node = toStored([{ type: 'char', value: charVal }, ...subs])[0];
+              if (node?.type === 'symbol') {
+                add(`Δvec(${charVal}${subSuffix})`, { ...node, prefix: 'Δ', vector: true });
+              }
+            } else {
+              add(`Δvec(${serializeAst(next.body)}${subSuffix})`, {
+                id: nodeId(),
+                type: 'symbol',
+                prefix: 'Δ',
+                base: serializeAst(next.body),
+                vector: true,
+                ...(subs.length ? { sub: toStored(subs.flatMap(s => s.body)) } : {}),
+              });
+            }
+            continue;
           }
         }
+
+        const { subs, endIndex } = collectTrailing(slot, i);
+        i = endIndex;
         const node = toStored([{ type: 'char', value: n.value }, ...subs])[0];
         const subSuffix = subs.map(s => `_${serializeAst(s.body)}`).join('');
         if (vector && node?.type === 'symbol') add(`vec(${n.value}${subSuffix})`, { ...node, vector: true });
@@ -264,22 +379,29 @@ export function extractSymbols(nodes: Slot): Array<{ tileKey: string; node: Stor
       else if (n.type === 'sum') { walk(n.top); walk(n.fromVar); walk(n.fromVal); walk(n.target); }
       else if (n.type === 'limit') { walk(n.variable); walk(n.to); walk(n.target); }
       else if (n.type === 'vec') {
-        const subs: SubNode[] = [];
-        let peekIdx = i;
-        while (slot[peekIdx + 1]?.type === 'sub' || slot[peekIdx + 1]?.type === 'sup') {
-          const next = slot[++peekIdx];
-          if (next.type === 'sub') {
-            subs.push(next);
-          } else if (next.type === 'sup' && !isPureNumericSlot(next.body)) {
-            walk(next.body);
-          }
-        }
-        i = peekIdx;
-        if (n.body.length === 1 && n.body[0].type === 'char') {
+        const { subs, endIndex } = collectTrailing(slot, i);
+        i = endIndex;
+        const subSuffix = subs.map(s => `_${serializeAst(s.body)}`).join('');
+        if (n.body.length === 1 && n.body[0].type === 'char' && !isNonVariableChar(n.body[0].value)) {
           const charNode = n.body[0];
           const node = toStored([{ type: 'char', value: charNode.value }, ...subs])[0];
-          const subSuffix = subs.map(s => `_${serializeAst(s.body)}`).join('');
           if (node?.type === 'symbol') add(`vec(${charNode.value}${subSuffix})`, { ...node, vector: true });
+        } else if (
+          n.body.length >= 2 &&
+          n.body[0].type === 'char' &&
+          n.body[0].value === 'Δ' &&
+          n.body[1].type === 'char' &&
+          !isNonVariableChar(n.body[1].value)
+        ) {
+          const innerSubs = n.body.slice(2).filter((x): x is SubNode => x.type === 'sub');
+          const allSubs = [...innerSubs, ...subs];
+          const allSubSuffix = allSubs.map(s => `_${serializeAst(s.body)}`).join('');
+          add(`vec(Δ${n.body[1].value}${allSubSuffix})`, {
+            id: nodeId(),
+            type: 'vec',
+            content: toStored(n.body.slice(0, 2)),
+            ...(allSubs.length ? { sub: toStored(allSubs.flatMap(s => s.body)) } : {}),
+          });
         } else {
           walk(n.body, true);
           for (const sub of subs) walk(sub.body);
@@ -345,7 +467,6 @@ export function insertAt(root: Slot, cursor: Cursor, node: MathNode): Cursor {
   let currPath = [...cursor.path];
   let currIndex = cursor.index;
 
-  // Умный автовыход из индекса/степени
   while (currPath.length > 0) {
     const last = currPath[currPath.length - 1];
     const [parentRaw, key] = last.split(':');
@@ -354,8 +475,7 @@ export function insertAt(root: Slot, cursor: Cursor, node: MathNode): Cursor {
     const parent = getSlot(root, parentPath)[Number(parentRaw)];
     if (!parent) break;
 
-    // 1. Если вставляется =
-    if (node.type === 'char' && node.value === '=') {
+    if (node.type === 'char' && isRelationOp(node.value)) {
       if ((parent.type === 'sub' || parent.type === 'sup') && key === 'body') {
         currPath = parentPath;
         currIndex = Number(parentRaw) + 1;
@@ -363,17 +483,15 @@ export function insertAt(root: Slot, cursor: Cursor, node: MathNode): Cursor {
       }
     }
 
-    // 2. Если вставляется знак умножения
     if (node.type === 'char' && (node.value === '·' || node.value === '*' || node.value === '×')) {
       const slot = getSlot(root, currPath);
-      if (parent.type === 'sub' && key === 'body' && slot.length > 0) {
+      if ((parent.type === 'sub' || parent.type === 'sup') && key === 'body' && slot.length > 0) {
         currPath = parentPath;
         currIndex = Number(parentRaw) + 1;
         continue;
       }
     }
 
-    // 3. Если вставляется степень (sup)
     if (node.type === 'sup') {
       const slot = getSlot(root, currPath);
       if (parent.type === 'sub' && key === 'body' && currIndex === slot.length && slot.length > 0) {
@@ -418,18 +536,10 @@ function getCalculusSlotOrder(node: MathNode): string[] | null {
 }
 
 function isCalculusEmpty(node: MathNode): boolean {
-  if (node.type === 'diff') {
-    return !node.target.length && (node.variable === undefined || !node.variable.length);
-  }
-  if (node.type === 'integral') {
-    return !node.target.length && (node.variable === undefined || !node.variable.length);
-  }
-  if (node.type === 'sum') {
-    return !node.top.length && !node.fromVar.length && !node.fromVal.length && !node.target.length;
-  }
-  if (node.type === 'limit') {
-    return !node.variable.length && !node.to.length && !node.target.length;
-  }
+  if (node.type === 'diff') return !node.target.length && (node.variable === undefined || !node.variable.length);
+  if (node.type === 'integral') return !node.target.length && (node.variable === undefined || !node.variable.length);
+  if (node.type === 'sum') return !node.top.length && !node.fromVar.length && !node.fromVal.length && !node.target.length;
+  if (node.type === 'limit') return !node.variable.length && !node.to.length && !node.target.length;
   return false;
 }
 
@@ -563,28 +673,18 @@ export function backspaceAt(root: Slot, cursor: Cursor): Cursor {
     const prevIndex = cursor.index - 1;
     const prevNode = slot[prevIndex];
 
-    if (prevNode?.type === 'frac') {
-      return enterFraction(cursor.path, prevIndex, prevNode);
-    }
+    if (prevNode?.type === 'frac') return enterFraction(cursor.path, prevIndex, prevNode);
 
     if (prevNode?.type === 'func') {
-      if (prevNode.arg.length > 0) {
-        return { path: [...cursor.path, `${prevIndex}:arg`], index: prevNode.arg.length };
-      }
-      if (prevNode.base && prevNode.base.length > 0) {
-        return { path: [...cursor.path, `${prevIndex}:base`], index: prevNode.base.length };
-      }
+      if (prevNode.arg.length > 0) return { path: [...cursor.path, `${prevIndex}:arg`], index: prevNode.arg.length };
+      if (prevNode.base && prevNode.base.length > 0) return { path: [...cursor.path, `${prevIndex}:base`], index: prevNode.base.length };
       slot.splice(prevIndex, 1);
       return { ...cursor, index: prevIndex };
     }
 
     if (prevNode?.type === 'sqrt') {
-      if (prevNode.body.length > 0) {
-        return { path: [...cursor.path, `${prevIndex}:body`], index: prevNode.body.length };
-      }
-      if (prevNode.index && prevNode.index.length > 0) {
-        return { path: [...cursor.path, `${prevIndex}:index`], index: prevNode.index.length };
-      }
+      if (prevNode.body.length > 0) return { path: [...cursor.path, `${prevIndex}:body`], index: prevNode.body.length };
+      if (prevNode.index && prevNode.index.length > 0) return { path: [...cursor.path, `${prevIndex}:index`], index: prevNode.index.length };
       slot.splice(prevIndex, 1);
       return { ...cursor, index: prevIndex };
     }
@@ -606,9 +706,7 @@ export function backspaceAt(root: Slot, cursor: Cursor): Cursor {
       prevNode?.type === 'sup' ||
       prevNode?.type === 'sub'
     ) {
-      if (prevNode.body.length > 0) {
-        return { path: [...cursor.path, `${prevIndex}:body`], index: prevNode.body.length };
-      }
+      if (prevNode.body.length > 0) return { path: [...cursor.path, `${prevIndex}:body`], index: prevNode.body.length };
       slot.splice(prevIndex, 1);
       return { ...cursor, index: prevIndex };
     }
@@ -638,20 +736,14 @@ export function backspaceAt(root: Slot, cursor: Cursor): Cursor {
 
     if (parent?.type === 'func') {
       if (key === 'arg') {
-        if (parent.arg.length > 0) {
-          return { path, index };
-        }
-        if (parent.base !== undefined) {
-          return { path: [...path, `${index}:base`], index: parent.base.length };
-        }
+        if (parent.arg.length > 0) return { path, index };
+        if (parent.base !== undefined) return { path: [...path, `${index}:base`], index: parent.base.length };
         getSlot(root, path).splice(index, 1);
         return { path, index };
       }
       if (key === 'base') {
         const hasSymbols = (parent.base?.length ?? 0) > 0 || parent.arg.length > 0;
-        if (hasSymbols) {
-          return { path, index };
-        }
+        if (hasSymbols) return { path, index };
         getSlot(root, path).splice(index, 1);
         return { path, index };
       }

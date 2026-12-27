@@ -531,9 +531,13 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
   const fullAnswerNodes = useMemo(() => {
     if (!currentFormula) return [];
     const nodes = [...currentFormula.lhs];
-    const parts = currentFormula.rhsParts.filter((p) => p.length > 0);
-    parts.forEach((part, idx) => {
-      nodes.push({ type: 'operator', id: `eq-${idx}`, value: '=' });
+    currentFormula.rhsParts.forEach((part, idx) => {
+      if (part.length === 0) return;
+      nodes.push({
+        type: 'operator',
+        id: `eq-${idx}`,
+        value: currentFormula.relations?.[idx] ?? '=',
+      });
       nodes.push(...part);
     });
     return nodes;
@@ -1122,6 +1126,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           </span>
         );
       } else if (n.type === 'func') {
+        const supAfter = next?.type === 'sup' ? next : null;
         elements.push(
           <span key={i} className="inline-flex items-baseline">
             <span>{n.name}</span>
@@ -1130,9 +1135,18 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                 {renderTileNodes(n.base)}
               </sub>
             )}
+            {supAfter && (
+              <sup className="text-[0.68em] leading-none align-baseline relative -top-[0.42em]">
+                {renderTileNodes(supAfter.body)}
+              </sup>
+            )}
             <span className="ml-[0.15em]">{renderTileNodes(n.arg)}</span>
           </span>
         );
+        if (supAfter) {
+          i += 2;
+          continue;
+        }
       }
       i++;
     }
@@ -1626,15 +1640,17 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                             nodes={currentFormula.lhs}
                             className="text-[24px] leading-none font-serif"
                           />
-                          <span className="text-[24px] leading-none font-serif">=</span>
+                          <span className="text-[24px] leading-none font-sans">{currentFormula.relations?.[0] ?? '='}</span>
                         </div>
                         {renderSkeletonList(puzzle.skeleton)}
                       </div>
                     </>
                   ) : (
                     <>
-                      <div className="rounded-2xl bg-[#EDF6F7] border border-transparent dark:bg-[#0E1A1C]/80 dark:border-[#243D42] px-4 py-5 flex items-center justify-center min-h-[108px]">
-                        <MathRenderer className="text-xl text-[#102A2E] dark:text-[#E6F4F5]" nodes={fullAnswerNodes}/>
+                      <div className="rounded-2xl bg-[#EDF6F7] border border-transparent dark:bg-[#0E1A1C]/80 dark:border-[#243D42] px-4 py-5 flex items-center overflow-x-auto min-h-[108px]">
+                        <div className="w-max min-w-full flex items-center justify-center">
+                          <MathRenderer className="text-xl text-[#102A2E] dark:text-[#E6F4F5]" nodes={fullAnswerNodes}/>
+                        </div>
                       </div>
                       <div className={`flex flex-col gap-2 ${status !== 'idle' ? 'pointer-events-none' : ''}`}>
                         {identifyOptions.map((opt) => {
@@ -1715,8 +1731,10 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                       {currentFormula.title}
                     </h4>
 
-                    <div className="rounded-2xl bg-[#EDF6F7] border border-transparent dark:bg-[#0E1A1C]/80 dark:border-[#243D42] px-4 py-3 flex items-center justify-center shrink-0">
-                      <MathRenderer nodes={fullAnswerNodes} className="text-xl text-[#102A2E] dark:text-[#E6F4F5]" />
+                    <div className="rounded-2xl bg-[#EDF6F7] border border-transparent dark:bg-[#0E1A1C]/80 dark:border-[#243D42] px-4 py-3 flex items-center overflow-x-auto shrink-0">
+                      <div className="w-max min-w-full flex items-center justify-center">
+                        <MathRenderer nodes={fullAnswerNodes} className="text-xl text-[#102A2E] dark:text-[#E6F4F5]" />
+                      </div>
                     </div>
 
                     <div

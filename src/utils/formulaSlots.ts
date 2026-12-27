@@ -1,6 +1,6 @@
 import type { Formula } from '../types/models';
 import type { FuncNode, MathNode } from './formulaAst';
-import { fromMathNodes, serializeAst } from './formulaAst';
+import { fromMathNodes, isRelationOp, serializeAst } from './formulaAst';
 
 export interface TokenTile {
   id: string;
@@ -67,7 +67,7 @@ function isDigitChar(n: MathNode | undefined): boolean {
 function isLetterLikeChar(n: MathNode | undefined): boolean {
   if (!n || n.type !== 'char') return false;
   if (isWhitespace(n) || isMulOp(n) || isAddSign(n)) return false;
-  if (['=', ',', '…', '%', '(', ')', '[', ']', '|'].includes(n.value)) return false;
+  if (isRelationOp(n.value) || [',', '…', '%', '°', '!', '∞', '(', ')', '[', ']', '|'].includes(n.value)) return false;
   return !isDigitChar(n);
 }
 
@@ -527,7 +527,7 @@ export function buildFormulaPuzzle(
   const slotIds: string[] = [];
 
   for (let ci = 0; ci < rhsChains.length; ci++) {
-    if (ci > 0) skeleton.push({ type: 'char', value: '=' });
+    if (ci > 0) skeleton.push({ type: 'char', value: formula.relations?.[ci] ?? '=' });
     const partSkeleton = buildSkeletonRecursive(rhsChains[ci], answerTiles, slotIds);
     skeleton.push(...partSkeleton);
   }
@@ -639,7 +639,18 @@ function canonicalizeAst(nodes: MathNode[]): string {
   const terms = splitAdditive(nodes);
   const canonicalTerms = terms.map((term) => {
     const units = tokenizeTerm(term.nodes);
-    const factors = units.map(canonicalizeUnit).sort();
+    const factors: string[] = [];
+    for (let i = 0; i < units.length; i++) {
+      let part = canonicalizeUnit(units[i]);
+      while (i + 1 < units.length) {
+        const nextUnit = units[i + 1];
+        if (nextUnit.kind !== 'visible' || (nextUnit.node.type !== 'sup' && nextUnit.node.type !== 'sub')) break;
+        i++;
+        part += canonicalizeUnit(nextUnit);
+      }
+      factors.push(part);
+    }
+    factors.sort();
     return `${term.sign}(${factors.join('*')})`;
   });
   return canonicalTerms.sort().join('|');
@@ -738,7 +749,7 @@ function reconstructAst(skeleton: SkeletonNode[], placed: Record<string, TokenTi
 function splitSkeletonByEq(skeleton: SkeletonNode[]): SkeletonNode[][] {
   const parts: SkeletonNode[][] = [[]];
   for (const sn of skeleton) {
-    if (sn.type === 'char' && sn.value === '=') {
+    if (sn.type === 'char' && isRelationOp(sn.value)) {
       parts.push([]);
     } else {
       parts[parts.length - 1].push(sn);

@@ -89,13 +89,10 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
     const recFormulas = getRecursiveFormulas(folderId);
     if (recFormulas.length === 0) return;
 
-    await db.transaction('rw', db.formulas, async () => {
-      for (const form of recFormulas) {
-        await db.formulas.where('id').equals(form.id).modify(f => {
-          f.enabled = targetState;
-        });
-      }
-    });
+    await db.formulas
+      .where('id')
+      .anyOf(recFormulas.map(f => f.id))
+      .modify(f => { f.enabled = targetState; });
   };
 
   const toggleFormulaEnabled = async (
@@ -109,6 +106,7 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
       f.enabled = nextEnabled;
     });
   };
+
 
   const toggleFormulaExpanded = (formulaId: string) => {
     setExpandedFormulas(prev => {
@@ -173,7 +171,7 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
       <div key={formula.id} className={`bg-white dark:bg-[#1B2B2E] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] space-y-3 shadow-sm ${formula.enabled ? '' : 'opacity-50'}`}>
         <div className="flex items-start justify-between">
           <div className="flex items-center space-x-3 min-w-0">
-            <button onClick={e => toggleFormulaEnabled(formula.id, formula.enabled, e)} className="text-[#0E7490] dark:text-[#14B8A6] mt-0.5 shrink-0">
+            <button type="button" onClick={e => toggleFormulaEnabled(formula.id, formula.enabled, e)} className="text-[#0E7490] dark:text-[#14B8A6] p-1.5 -m-1.5 shrink-0">
               {formula.enabled ? <CheckSquare className="w-5 h-5" /> : <Square className="w-5 h-5 text-[#4F6F75]" />}
             </button>
             <h4 className={`min-w-0 break-words leading-snug font-semibold text-sm sm:text-base ${formula.enabled ? '' : 'line-through'}`}>{formula.title}</h4>
@@ -183,9 +181,17 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
             <button onClick={e => handleDeleteFormula(formula.id, e)} className="p-1.5 rounded-lg text-red-500" aria-label="Удалить формулу"><Trash2 className="w-4 h-4" /></button>
           </div>}
         </div>
-        <div className="bg-[#EDF6F7] dark:bg-[#0E1A1C]/80 p-3 rounded-xl overflow-x-auto text-center flex items-center justify-center space-x-2 border border-transparent dark:border-[#243D42]">
-          <MathRenderer nodes={formula.lhs} /><span className="font-sans px-1">=</span>
-          {formula.rhsParts.map((part, idx) => <div key={idx} className="flex items-center space-x-2">{idx > 0 && <span className="px-1">=</span>}<MathRenderer nodes={part} /></div>)}
+        <div className="bg-[#EDF6F7] dark:bg-[#0E1A1C]/80 p-3 rounded-xl overflow-x-auto border border-transparent dark:border-[#243D42]">
+          <div className="w-max min-w-full flex items-center justify-center space-x-2 text-center">
+            <MathRenderer nodes={formula.lhs} />
+            <span className="font-sans px-1 shrink-0">{formula.relations?.[0] ?? '='}</span>
+            {formula.rhsParts.map((part, idx) => (
+              <div key={idx} className="flex items-center space-x-2 shrink-0">
+                {idx > 0 && <span className="font-sans px-1">{formula.relations?.[idx] ?? '='}</span>}
+                <MathRenderer nodes={part} />
+              </div>
+            ))}
+          </div>
         </div>
         {formula.variables.length > 0 && <div>
           <button onClick={() => toggleFormulaExpanded(formula.id)} className="flex items-center justify-between w-full text-xs text-[#4F6F75] hover:text-[#0E7490] pt-1">
@@ -222,7 +228,7 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
     return (
       <div key={folder.id} className={`overflow-hidden rounded-2xl ${isEditMode && isSelected ? 'border-2' : 'border'} ${containerStyle}`} style={{ marginLeft: `${Math.min(depth, 4) * 12}px` }}>
         <div className={`flex items-center gap-2 p-3 ${!isEditMode && checkboxState === 'none' ? 'opacity-50' : ''}`}>
-          {!isEditMode && <button onClick={e => toggleFolderEnabled(folder.id, e)} className="shrink-0 text-indigo-700 dark:text-indigo-300" aria-label="Переключить формулы раздела">
+          {!isEditMode && <button type="button" onClick={e => toggleFolderEnabled(folder.id, e)} className="shrink-0 p-1.5 -m-1.5 text-indigo-700 dark:text-indigo-300" aria-label="Переключить формулы раздела">
             {checkboxState === 'enabled' ? <CheckSquare className="w-5 h-5" /> : <Square className="w-5 h-5" />}
           </button>}
           <button

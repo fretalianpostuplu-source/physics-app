@@ -1,3 +1,5 @@
+export type RelationOp = '=' | '<' | '>' | '≤' | '≥' | '≈' | '≠';
+
 export type MathNodeType =
   | 'symbol'
   | 'operator'
@@ -8,12 +10,14 @@ export type MathNodeType =
   | 'diff'
   | 'integral'
   | 'sum'
-  | 'limit';
+  | 'limit'
+  | 'vec';
 
 export interface MathSymbolNode {
   id: string;
   type: 'symbol';
   base: string;
+  prefix?: string;
   sub?: MathNode[];
   sup?: MathNode[];
   vector?: boolean;
@@ -23,7 +27,7 @@ export interface MathSymbolNode {
 export interface MathOperatorNode {
   id: string;
   type: 'operator';
-  value: '+' | '-' | '±' | '·' | '=';
+  value: '+' | '-' | '±' | '·' | '×' | RelationOp;
 }
 
 export interface MathFractionNode {
@@ -31,6 +35,7 @@ export interface MathFractionNode {
   type: 'fraction';
   num: MathNode[];
   den: MathNode[];
+  sup?: MathNode[];
 }
 
 export interface MathRootNode {
@@ -38,6 +43,7 @@ export interface MathRootNode {
   type: 'root';
   index?: MathNode[];
   content: MathNode[];
+  sup?: MathNode[];
 }
 
 export interface MathParensNode {
@@ -45,6 +51,7 @@ export interface MathParensNode {
   type: 'parens';
   kind: 'round' | 'square' | 'abs';
   content: MathNode[];
+  sub?: MathNode[];
   sup?: MathNode[];
 }
 
@@ -54,6 +61,15 @@ export interface MathFuncNode {
   name: string;
   base?: MathNode[];
   arg: MathNode[];
+  sup?: MathNode[];
+}
+
+export interface MathVecNode {
+  id: string;
+  type: 'vec';
+  content: MathNode[];
+  sub?: MathNode[];
+  sup?: MathNode[];
 }
 
 export interface MathDiffNode {
@@ -95,6 +111,7 @@ export type MathNode =
   | MathRootNode
   | MathParensNode
   | MathFuncNode
+  | MathVecNode
   | MathDiffNode
   | MathIntegralNode
   | MathSumNode
@@ -121,6 +138,7 @@ export interface Formula {
   title: string;
   lhs: MathNode[];
   rhsParts: MathNode[][];
+  relations?: RelationOp[];
   variables: FormulaVariable[];
   enabled: boolean;
   masteryCount: number;
