@@ -1166,44 +1166,70 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     return 'text-[18px] leading-none font-serif whitespace-nowrap';
   };
 
-  const renderSkeletonList = (nodes: SkeletonNode[]): React.ReactNode => {
-    return nodes.map((node, index) => renderSkeletonNode(node, index));
+  const renderSkeletonList = (nodes: SkeletonNode[], inScript = false): React.ReactNode => {
+    const out: React.ReactNode[] = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      const next = nodes[i + 1];
+      if (
+        !inScript &&
+        (node.type === 'paren' || node.type === 'abs' || node.type === 'frac' || node.type === 'sqrt' || node.type === 'func') &&
+        next?.type === 'sup'
+      ) {
+        out.push(
+          <span key={i} className="inline-flex items-stretch">
+            {renderSkeletonNode(node, i, inScript)}
+            <span className="self-start -mt-1 ml-0.5 text-[14px] leading-none font-serif text-[#102A2E] dark:text-[#E6F4F5]">
+              {renderSkeletonList(next.body, true)}
+            </span>
+          </span>
+        );
+        i++;
+        continue;
+      }
+      out.push(renderSkeletonNode(node, i, inScript));
+    }
+    return out;
   };
 
-  const renderSkeletonNode = (node: SkeletonNode, index: number): React.ReactNode => {
+  const renderSkeletonNode = (node: SkeletonNode, index: number, inScript = false): React.ReactNode => {
     switch (node.type) {
       case 'char':
         return (
           <span
             key={index}
-            className="mx-0.5 text-[22px] leading-none font-serif text-[#102A2E] dark:text-[#E6F4F5]"
+            className={
+              inScript
+                ? 'text-[1em] leading-none font-serif text-[#102A2E] dark:text-[#E6F4F5]'
+                : 'mx-0.5 text-[22px] leading-none font-serif text-[#102A2E] dark:text-[#E6F4F5]'
+            }
           >
-            {node.value}
+            {node.value === '-' ? '−' : node.value}
           </span>
         );
       case 'sub':
         return (
           <sub
             key={index}
-            className="text-[0.68em] leading-none align-baseline relative top-[0.28em]"
+            className="text-[14px] leading-none font-serif align-baseline relative top-[0.28em] text-[#102A2E] dark:text-[#E6F4F5]"
           >
-            {renderSkeletonList(node.body)}
+            {renderSkeletonList(node.body, true)}
           </sub>
         );
       case 'sup':
         return (
           <sup
             key={index}
-            className="text-[0.68em] leading-none align-baseline relative -top-[0.42em]"
+            className="text-[14px] leading-none font-serif align-baseline relative -top-[0.65em] ml-0.5 text-[#102A2E] dark:text-[#E6F4F5]"
           >
-            {renderSkeletonList(node.body)}
+            {renderSkeletonList(node.body, true)}
           </sup>
         );
       case 'vec':
         return (
           <span key={index} className="relative inline-block leading-none">
             <VectorArrow />
-            <span>{renderSkeletonList(node.body)}</span>
+            <span>{renderSkeletonList(node.body, inScript)}</span>
           </span>
         );
       case 'frac':
@@ -1213,11 +1239,11 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             className="inline-flex flex-col items-center justify-center align-middle mx-1"
           >
             <span className="inline-flex items-center justify-center gap-1 pb-1">
-              {renderSkeletonList(node.num)}
+              {renderSkeletonList(node.num, inScript)}
             </span>
             <span className="w-full h-[1.5px] min-w-[44px] bg-[#102A2E] dark:bg-[#E6F4F5]" />
             <span className="inline-flex items-center justify-center gap-1 pt-1">
-              {renderSkeletonList(node.den)}
+              {renderSkeletonList(node.den, inScript)}
             </span>
           </span>
         );
@@ -1226,7 +1252,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           <span key={index} className="inline-flex items-stretch align-middle mx-1">
             {node.index && node.index.length > 0 && (
               <span className="text-xs self-start mr-0.5 -mt-1 font-serif">
-                {renderSkeletonList(node.index)}
+                {renderSkeletonList(node.index, true)}
               </span>
             )}
             <svg
@@ -1245,35 +1271,42 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
               />
             </svg>
             <span className="inline-flex items-center gap-1 border-t-[1.5px] border-[#102A2E] dark:border-[#E6F4F5] pt-1 pl-0.5 pr-1">
-              {renderSkeletonList(node.body)}
+              {renderSkeletonList(node.body, inScript)}
             </span>
           </span>
         );
       case 'paren': {
-        const open = node.bracket === 'square' ? '[' : '(';
-        const close = node.bracket === 'square' ? ']' : ')';
+        const isSquare = node.bracket === 'square';
         return (
-          <span key={index} className="inline-flex items-center gap-1 mx-0.5">
-            <span className="text-[24px] leading-none font-serif text-[#102A2E] dark:text-[#E6F4F5]">
-              {open}
+          <span key={index} className="inline-flex items-stretch mx-0.5 text-[#102A2E] dark:text-[#E6F4F5]">
+            {isSquare ? (
+              <span aria-hidden="true" className="w-1.5 shrink-0 self-stretch border-y-[1.5px] border-l-[1.5px] border-current" />
+            ) : (
+              <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="w-[8px] shrink-0 self-stretch" aria-hidden="true">
+                <path d="M 8.5 1 Q 1.5 20 8.5 39" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+              </svg>
+            )}
+            <span className="inline-flex items-center gap-1 px-0.5">
+              {renderSkeletonList(node.body, inScript)}
             </span>
-            {renderSkeletonList(node.body)}
-            <span className="text-[24px] leading-none font-serif text-[#102A2E] dark:text-[#E6F4F5]">
-              {close}
-            </span>
+            {isSquare ? (
+              <span aria-hidden="true" className="w-1.5 shrink-0 self-stretch border-y-[1.5px] border-r-[1.5px] border-current" />
+            ) : (
+              <svg viewBox="0 0 10 40" preserveAspectRatio="none" className="w-[8px] shrink-0 self-stretch" aria-hidden="true">
+                <path d="M 1.5 1 Q 8.5 20 1.5 39" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+              </svg>
+            )}
           </span>
         );
       }
       case 'abs':
         return (
-          <span key={index} className="inline-flex items-center gap-1 mx-0.5">
-            <span className="text-[24px] leading-none font-serif text-[#102A2E] dark:text-[#E6F4F5]">
-              |
+          <span key={index} className="inline-flex items-stretch mx-0.5 text-[#102A2E] dark:text-[#E6F4F5]">
+            <span aria-hidden="true" className="w-[1.5px] shrink-0 self-stretch bg-current" />
+            <span className="inline-flex items-center gap-1 px-1">
+              {renderSkeletonList(node.body, inScript)}
             </span>
-            {renderSkeletonList(node.body)}
-            <span className="text-[24px] leading-none font-serif text-[#102A2E] dark:text-[#E6F4F5]">
-              |
-            </span>
+            <span aria-hidden="true" className="w-[1.5px] shrink-0 self-stretch bg-current" />
           </span>
         );
       case 'func':
@@ -1321,12 +1354,12 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         return (
           <span key={index} className="inline-flex items-center gap-1.5 mx-1 font-serif">
             <span className="inline-flex flex-col items-center leading-none">
-              <span className="text-[10px]">{renderSkeletonList(node.top)}</span>
+              <span className="text-[10px]">{renderSkeletonList(node.top, true)}</span>
               <span className="text-2xl leading-none">Σ</span>
               <span className="text-[10px] inline-flex items-center">
-                {renderSkeletonList(node.fromVar)}
+                {renderSkeletonList(node.fromVar, true)}
                 {node.symbol ?? '='}
-                {renderSkeletonList(node.fromVal)}
+                {renderSkeletonList(node.fromVal, true)}
               </span>
             </span>
             <span className="inline-flex items-center gap-1">
@@ -1340,7 +1373,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             <span className="inline-flex flex-col items-center leading-none">
               <span className="text-base leading-none">lim</span>
               <span className="text-[10px] inline-flex items-center">
-                {renderSkeletonList(node.variable)}→{renderSkeletonList(node.to)}
+                {renderSkeletonList(node.variable, true)}→{renderSkeletonList(node.to, true)}
               </span>
             </span>
             <span className="inline-flex items-center gap-1">

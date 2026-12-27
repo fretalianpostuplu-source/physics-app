@@ -28,10 +28,12 @@ export const UnitRenderer: React.FC<UnitRendererProps> = ({ unit, className = ''
     const parts = value.split(/(\^\([^)]*\)|\^-?\d+)/g).filter(Boolean);
     return parts.map((part, index) => {
       const power = part.match(/^\^\((.*)\)$|^\^(-?\d+)$/);
-      return power ? <sup key={index} className="text-[0.7em] leading-none">{power[1] ?? power[2]}</sup> : <span key={index}>{part}</span>;
+      return power
+        ? <sup key={index} className="text-[0.7em] leading-none">{(power[1] ?? power[2]).replace(/-/g, '−')}</sup>
+        : <span key={index}>{part}</span>;
     });
   };
-  const pieces: Array<{ type:'text'|'fraction'; value:string; denominator?:string }> = [];
+  const pieces: Array<{ type: 'text' | 'fraction'; value: string; denominator?: string }> = [];
   let cursor = 0;
   while (cursor < source.length) {
     const start = source.indexOf('frac(', cursor);
@@ -52,14 +54,39 @@ export const UnitRenderer: React.FC<UnitRendererProps> = ({ unit, className = ''
   if (pieces.length === 1 && pieces[0].type === 'text' && !source.includes('/')) {
     return <span className={`inline-flex items-center font-mono text-xs leading-none whitespace-pre text-slate-900 dark:text-slate-100 ${className}`}>{renderText(source)}</span>;
   }
-  return <span className={`inline-flex flex-wrap items-center gap-x-1 font-mono text-xs leading-none whitespace-pre text-slate-900 dark:text-slate-100 ${className}`}>
-    {pieces.map((piece, index) => {
-      if (piece.type === 'fraction') return <span key={index} className="inline-flex flex-col items-center justify-center text-[10px] leading-[1.15]"><span className="pb-[1px]">{renderText(piece.value)}</span><span className="w-full h-[1.5px] bg-current my-0.5" /><span className="pt-[1px]">{renderText(piece.denominator ?? '')}</span></span>;
-      const slash = piece.value.indexOf('/');
-      if (slash >= 0) return <span key={index} className="inline-flex flex-col items-center justify-center text-[10px] leading-[1.15]"><span className="pb-[1px]">{renderText(piece.value.slice(0, slash).trim())}</span><span className="w-full h-[1.5px] bg-current my-0.5" /><span className="pt-[1px]">{renderText(piece.value.slice(slash + 1).trim())}</span></span>;
-      return <span key={index}>{renderText(piece.value)}</span>;
-    })}
-  </span>;
+  return (
+    <span className={`inline-flex flex-wrap items-center gap-x-1 font-mono text-xs leading-none whitespace-pre text-slate-900 dark:text-slate-100 ${className}`}>
+      {pieces.map((piece, index) => {
+        if (piece.type === 'fraction') {
+          return (
+            <span key={index} className="inline-flex flex-col items-center justify-center text-[10px] leading-[1.15]">
+              <span className="pb-[1px]">{renderText(piece.value)}</span>
+              <span className="w-full h-[1.5px] bg-current my-0.5" />
+              <span className="pt-[1px]">{renderText(piece.denominator ?? '')}</span>
+            </span>
+          );
+        }
+        const segments = piece.value.split(/(\s*=\s*)/g).filter(Boolean);
+        return segments.map((seg, sIdx) => {
+          if (seg.trim() === '=') {
+            return <span key={`${index}-eq-${sIdx}`} className="px-0.5">=</span>;
+          }
+          const slash = seg.indexOf('/');
+          if (slash >= 0) {
+            return (
+              <span key={`${index}-sl-${sIdx}`} className="inline-flex flex-col items-center justify-center text-[10px] leading-[1.15]">
+                <span className="pb-[1px]">{renderText(seg.slice(0, slash).trim())}</span>
+                <span className="w-full h-[1.5px] bg-current my-0.5" />
+                <span className="pt-[1px]">{renderText(seg.slice(slash + 1).trim())}</span>
+              </span>
+            );
+          }
+          const textVal = pieces.length > 1 ? seg.trim() : seg;
+          return textVal ? <span key={`${index}-tx-${sIdx}`}>{renderText(textVal)}</span> : null;
+        });
+      })}
+    </span>
+  );
 };
 
 function hasMathVector(nodes: MathNode[]): boolean {
@@ -125,7 +152,11 @@ function renderNodesList(nodes: MathNode[]): React.ReactNode[] {
       i++;
       continue;
     }
-    result.push(renderNode(node));
+    const prev = i > 0 ? nodes[i - 1] : undefined;
+    const isUnary =
+      i === 0 ||
+      (prev?.type === 'operator' && ['=', '<', '>', '≤', '≥', '≈', '≠', '+', '-', '±'].includes(prev.value));
+    result.push(renderNode(node, isUnary));
     i++;
   }
   return result;
@@ -199,7 +230,7 @@ function renderSupSub(sub?: MathNode[], sup?: MathNode[]): React.ReactNode {
   );
 }
 
-function renderNode(node: MathNode): React.ReactNode {
+function renderNode(node: MathNode, isUnary = false): React.ReactNode {
   switch (node.type) {
     case 'symbol': {
       const baseEl = node.vector ? (
@@ -278,12 +309,20 @@ function renderNode(node: MathNode): React.ReactNode {
     }
 
     case 'operator': {
+      const displayValue = node.value === '-' ? '−' : node.value;
+      if (isUnary && ['-', '−', '+', '±'].includes(node.value)) {
+        return (
+          <span key={node.id} className="not-italic pl-0 pr-[2px] font-sans whitespace-nowrap">
+            {displayValue}
+          </span>
+        );
+      }
       const isMul = node.value === '·' || node.value === '×';
       const isComfortable = ['=', '<', '>', '≤', '≥', '≈', '≠', '+', '-', '−', '±'].includes(node.value);
       const paddingClass = isMul ? 'px-[3px]' : isComfortable ? 'px-1.5' : 'px-0.5';
       return (
         <span key={node.id} className={`not-italic ${paddingClass} font-sans whitespace-nowrap`}>
-          {node.value}
+          {displayValue}
         </span>
       );
     }

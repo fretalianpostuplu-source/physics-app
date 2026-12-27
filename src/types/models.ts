@@ -130,6 +130,7 @@ export interface FormulaVariable {
   node: MathNode;
   description: string;
   unit: string;
+  isManual?: boolean;
 }
 
 export interface Formula {

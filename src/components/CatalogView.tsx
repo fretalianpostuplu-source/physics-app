@@ -170,8 +170,8 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
     return (
       <div key={formula.id} className={`bg-white dark:bg-[#1B2B2E] p-4 rounded-2xl border border-[#D8ECEE] dark:border-[#243D42] space-y-3 shadow-sm ${formula.enabled ? '' : 'opacity-50'}`}>
         <div className="flex items-start justify-between">
-          <div className="flex items-center space-x-3 min-w-0">
-            <button type="button" onClick={e => toggleFormulaEnabled(formula.id, formula.enabled, e)} className="text-[#0E7490] dark:text-[#14B8A6] p-1.5 -m-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button type="button" onClick={e => toggleFormulaEnabled(formula.id, formula.enabled, e)} className="text-[#0E7490] dark:text-[#14B8A6] p-1.5 -my-1.5 -ml-1.5 shrink-0">
               {formula.enabled ? <CheckSquare className="w-5 h-5" /> : <Square className="w-5 h-5 text-[#4F6F75]" />}
             </button>
             <h4 className={`min-w-0 break-words leading-snug font-semibold text-sm sm:text-base ${formula.enabled ? '' : 'line-through'}`}>{formula.title}</h4>
@@ -227,8 +227,8 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
         : 'border-indigo-300/40 dark:border-indigo-300/20 bg-indigo-500/10 dark:bg-indigo-400/10';
     return (
       <div key={folder.id} className={`overflow-hidden rounded-2xl ${isEditMode && isSelected ? 'border-2' : 'border'} ${containerStyle}`} style={{ marginLeft: `${Math.min(depth, 4) * 12}px` }}>
-        <div className={`flex items-center gap-2 p-3 ${!isEditMode && checkboxState === 'none' ? 'opacity-50' : ''}`}>
-          {!isEditMode && <button type="button" onClick={e => toggleFolderEnabled(folder.id, e)} className="shrink-0 p-1.5 -m-1.5 text-indigo-700 dark:text-indigo-300" aria-label="Переключить формулы раздела">
+        <div className={`flex items-center gap-1.5 p-3 ${!isEditMode && checkboxState === 'none' ? 'opacity-50' : ''}`}>
+          {!isEditMode && <button type="button" onClick={e => toggleFolderEnabled(folder.id, e)} className="shrink-0 p-1.5 -my-1.5 -ml-1.5 text-indigo-700 dark:text-indigo-300" aria-label="Переключить формулы раздела">
             {checkboxState === 'enabled' ? <CheckSquare className="w-5 h-5" /> : <Square className="w-5 h-5" />}
           </button>}
           <button

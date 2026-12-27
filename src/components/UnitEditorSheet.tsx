@@ -86,7 +86,7 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
             onMouseDown={(e) => e.preventDefault()}
             className={`cursor-pointer ${node.value === ' ' ? 'inline-block w-2' : ''}`}
           >
-            {node.value === ' ' ? '\u00a0' : node.value}
+            {node.value === ' ' ? '\u00a0' : node.value === '-' ? '−' : node.value}
           </span>
         );
       }
@@ -101,7 +101,7 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
             <span
               onClick={(e) => { e.stopPropagation(); setCursor({ path: [...path, `${idx}:num`], index: node.num.length }); }}
               onMouseDown={(e) => e.preventDefault()}
-              className="self-end pb-0.5 min-w-6 px-1 cursor-pointer"
+              className="self-end inline-flex items-center justify-center pb-0.5 min-w-6 px-1 cursor-pointer"
             >
               {render(node.num, [...path, `${idx}:num`])}
             </span>
@@ -109,7 +109,7 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
             <span
               onClick={(e) => { e.stopPropagation(); setCursor({ path: [...path, `${idx}:den`], index: node.den.length }); }}
               onMouseDown={(e) => e.preventDefault()}
-              className="self-start pt-1 min-w-6 px-1 cursor-pointer"
+              className="self-start inline-flex items-center justify-center pt-1 min-w-6 px-1 cursor-pointer"
             >
               {render(node.den, [...path, `${idx}:den`])}
             </span>
@@ -209,7 +209,7 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
       <span
         onClick={(e) => { e.stopPropagation(); setCursor({ path, index: nodes.length }); }}
         onMouseDown={(e) => e.preventDefault()}
-        className={`inline-flex items-center cursor-pointer ${nested ? 'min-h-[1.2em] min-w-[1em]' : 'min-h-6 min-w-4'}`}
+        className={`inline-flex items-center justify-center cursor-pointer ${nested ? 'min-h-[1.2em] min-w-[1em]' : 'min-h-6 min-w-4'}`}
       >
         {nodes.length === 0 && (
           <span className={`inline-block rounded-sm border border-dashed border-[#8FB3B8] ${nested ? 'h-[1.05em] min-w-[1.05em]' : 'h-5 min-w-5'}`} />
@@ -229,6 +229,12 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
   const shiftKey = <button type="button" onClick={toggleShift} onMouseDown={e => e.preventDefault()} className={`${base} relative flex min-h-9 items-center justify-center px-1 text-sm font-medium ${shift === 'locked' ? 'bg-[#B8E5E8] ring-2 ring-[#0E7490] dark:bg-[#164B50]' : shift === 'once' ? 'bg-[#D8ECEE] dark:bg-[#243D42]' : ''}`}>⇧{shift === 'locked' && <i className="absolute bottom-1 h-0.5 w-3 rounded bg-current" />}</button>;
   const letterKey = (letter: string) => <button type="button" key={letter} onClick={() => typeLetter(letter)} onMouseDown={e => e.preventDefault()} className={`${base} flex min-h-9 items-center justify-center px-0.5 text-xs font-medium`}>{shift === 'off' ? letter : letter.toUpperCase()}</button>;
   const space = key('Пробел', () => chars(' '));
+  const bottomRow = (
+    <div className="mt-1 grid grid-cols-6 gap-1">
+      {key('=', () => chars('='))}
+      <div className="col-span-5 grid">{space}</div>
+    </div>
+  );
 
   return (
     <div className="fixed inset-0 z-[120] flex items-end justify-center bg-black/40" onClick={handleClose}>
@@ -268,7 +274,7 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
               {['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map(v => key(v, () => chars(v)))}
               {units.map(v => key(v, () => chars(v), true))}
             </div>
-            <div className="mt-1 grid grid-cols-1">{space}</div>
+            {bottomRow}
           </>
         ) : (
           <>
@@ -287,7 +293,7 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
                 </>
               )}
             </div>
-            <div className="mt-1 grid grid-cols-1">{space}</div>
+            {bottomRow}
           </>
         )}
       </section>

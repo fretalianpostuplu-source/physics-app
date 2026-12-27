@@ -117,7 +117,10 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
     typeof initialDraft?.folderId === 'string' ? initialDraft.folderId : (formula?.folderId ?? defaultFolderId ?? ''),
   );
   const [variables, setVariables] = useState<EditorVariable[]>(() =>
-    Array.isArray(initialDraft?.variables) ? initialDraft.variables : (formula?.variables ?? []),
+    (Array.isArray(initialDraft?.variables) ? initialDraft.variables : (formula?.variables ?? [])).map((v: EditorVariable) => ({
+      ...v,
+      isAuto: v.isAuto ?? !v.isManual,
+    })),
   );
   const [ast, setAst] = useState<Slot>(() =>
     Array.isArray(initialDraft?.ast) ? initialDraft.ast : (formula ? formulaToAst(formula) : []),
@@ -171,39 +174,58 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
     if (tab !== 'description') return;
     const extracted = extractSymbols(ast);
     const currentKeys = new Set(extracted.map((item) => item.tileKey));
+    const stale = variables.filter((variable) => variable.isAuto && !currentKeys.has(variable.tileKey));
     const retained = variables.filter((variable) => !variable.isAuto || currentKeys.has(variable.tileKey));
-    if (retained.length !== variables.length) setVariables(retained);
     const existing = new Set(retained.map((v) => v.tileKey));
     const additions = extracted.filter(
       (item) => !existing.has(item.tileKey) && !removed.current.has(item.tileKey),
     );
-    if (!additions.length) return;
-    void db.symbols.toArray().then((symbols) =>
+    if (!additions.length) {
+      if (retained.length !== variables.length) setVariables(retained);
+      return;
+    }
+    let cancelled = false;
+    void db.symbols.toArray().then((symbols) => {
+      if (cancelled) return;
       setVariables((current) => {
-        const keys = new Set(current.map((v) => v.tileKey));
+        const kept = current.filter((v) => !v.isAuto || currentKeys.has(v.tileKey));
+        const keys = new Set(kept.map((v) => v.tileKey));
         return [
-          ...current,
+          ...kept,
           ...additions
             .filter((a) => !keys.has(a.tileKey))
             .map((a) => {
               const exactSaved = symbols.find((s) => s.tileKey === a.tileKey);
+              const staleDeltaMatch = a.tileKey.startsWith('Δ')
+                ? stale.find((s) => s.tileKey === a.tileKey.slice(1))
+                : undefined;
               const baseKey = normalizeSymbolKey(a.tileKey);
               const fallbackSaved =
-                !exactSaved && baseKey
+                !exactSaved && !staleDeltaMatch && baseKey
                   ? symbols.find((s) => normalizeSymbolKey(s.tileKey) === baseKey)
                   : undefined;
-              const matched = exactSaved ?? fallbackSaved;
               return {
                 tileKey: a.tileKey,
                 node: exactSaved?.node ?? a.node,
-                description: matched?.defaultDescription ?? '',
-                unit: matched?.defaultUnit ?? '',
+                description:
+                  exactSaved?.defaultDescription ||
+                  staleDeltaMatch?.description ||
+                  fallbackSaved?.defaultDescription ||
+                  '',
+                unit:
+                  exactSaved?.defaultUnit ||
+                  staleDeltaMatch?.unit ||
+                  fallbackSaved?.defaultUnit ||
+                  '',
                 isAuto: true,
               };
             }),
         ];
-      }),
-    );
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [tab, ast, variables]);
 
   const clone = (value: Slot): Slot => structuredClone(value) as Slot;
@@ -261,7 +283,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
       astRef.current = initialAst;
       setTitle(formula.title);
       setFolderId(formula.folderId);
-      setVariables(formula.variables);
+      setVariables(formula.variables.map((v) => ({ ...v, isAuto: !v.isManual })));
       const initialCursor = { path: [], index: 0 };
       setCursor(initialCursor);
       cursorRef.current = initialCursor;
@@ -856,6 +878,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
         node: v.node,
         description: v.description.trim(),
         unit: v.unit.trim(),
+        ...(v.isAuto === false ? { isManual: true } : {}),
       }));
       await db.transaction('rw', db.formulas, db.symbols, async () => {
         for (const v of values) {
@@ -912,7 +935,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
   const addVariable = () =>
     setVariables((current) => [
       ...current,
-      { tileKey: 'x', node: { id: makeId(), type: 'symbol', base: 'x' }, description: '', unit: '', isAuto: false },
+      { tileKey: 'x', node: { id: makeId(), type: 'symbol', base: 'x' }, description: '', unit: '', isAuto: false, isManual: true },
     ]);
   const patchVariable = (index: number, patch: Partial<FormulaVariable>) =>
     setVariables((current) => current.map((v, i) => (i === index ? { ...v, ...patch } : v)));
