@@ -85,6 +85,7 @@ function visualLength(nodes: AstMathNode[]): number {
         len += visualLength(n.body) * 0.55;
         break;
       case 'vec':
+      case 'group':
         len += visualLength(n.body);
         break;
       case 'abs':
@@ -1107,6 +1108,12 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             <span>{renderTileNodes(n.body)}</span>
           </span>
         );
+      } else if (n.type === 'group') {
+        elements.push(
+          <span key={i} className="inline-flex items-baseline">
+            {renderTileNodes(n.body)}
+          </span>
+        );
       } else if (n.type === 'abs') {
         elements.push(
           <span key={i} className="inline-flex items-baseline">
@@ -1157,10 +1164,12 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     const vLen = visualLength(tile.nodes);
     const hasFunc = tile.nodes.some((n) => n.type === 'func');
     if (inSlot) {
+      if (vLen >= 5.5) return 'text-[9.5px] leading-none tracking-tighter font-serif whitespace-nowrap';
       if (hasFunc || vLen >= 4) return 'text-[11px] leading-none tracking-tight font-serif whitespace-nowrap';
       if (vLen >= 2.6) return 'text-[13px] leading-none font-serif whitespace-nowrap';
       return 'text-[16px] leading-none font-serif whitespace-nowrap';
     }
+    if (vLen >= 5.5) return 'text-[9.5px] leading-none tracking-tighter font-serif whitespace-nowrap';
     if (hasFunc || vLen >= 4) return 'text-[11px] leading-none tracking-tight font-serif whitespace-nowrap';
     if (vLen >= 2.6) return 'text-[14px] leading-none font-serif whitespace-nowrap';
     return 'text-[18px] leading-none font-serif whitespace-nowrap';
@@ -1251,7 +1260,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         return (
           <span key={index} className="inline-flex items-stretch align-middle mx-1">
             {node.index && node.index.length > 0 && (
-              <span className="text-xs self-start mr-0.5 -mt-1 font-serif">
+              <span className="text-xs self-start pt-[0.06em] mr-[-2px] font-serif">
                 {renderSkeletonList(node.index, true)}
               </span>
             )}
@@ -1299,6 +1308,12 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
           </span>
         );
       }
+      case 'group':
+        return (
+          <span key={index} className="inline-flex items-center">
+            {renderSkeletonList(node.body, inScript)}
+          </span>
+        );
       case 'abs':
         return (
           <span key={index} className="inline-flex items-stretch mx-0.5 text-[#102A2E] dark:text-[#E6F4F5]">
@@ -1668,7 +1683,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                       </div>
 
                       <div className="flex-1 flex flex-wrap items-center justify-center gap-1.5 py-4 text-center">
-                        <div className="inline-flex items-center gap-1.5 font-serif text-[#102A2E] dark:text-[#E6F4F5]">
+                        <div className="inline-flex items-center gap-1 font-serif text-[#102A2E] dark:text-[#E6F4F5]">
                           <MathRenderer
                             nodes={currentFormula.lhs}
                             className="text-[24px] leading-none font-serif"

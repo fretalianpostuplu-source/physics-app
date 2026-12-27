@@ -182,12 +182,12 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
           </div>}
         </div>
         <div className="bg-[#EDF6F7] dark:bg-[#0E1A1C]/80 p-3 rounded-xl overflow-x-auto border border-transparent dark:border-[#243D42]">
-          <div className="w-max min-w-full flex items-center justify-center space-x-2 text-center">
+          <div className="w-max min-w-full flex items-center justify-center text-center">
             <MathRenderer nodes={formula.lhs} />
-            <span className="font-sans px-1 shrink-0">{formula.relations?.[0] ?? '='}</span>
+            <span className="font-sans px-[8.5px] shrink-0">{formula.relations?.[0] ?? '='}</span>
             {formula.rhsParts.map((part, idx) => (
-              <div key={idx} className="flex items-center space-x-2 shrink-0">
-                {idx > 0 && <span className="font-sans px-1">{formula.relations?.[idx] ?? '='}</span>}
+              <div key={idx} className="flex items-center shrink-0">
+                {idx > 0 && <span className="font-sans px-[8.5px]">{formula.relations?.[idx] ?? '='}</span>}
                 <MathRenderer nodes={part} />
               </div>
             ))}

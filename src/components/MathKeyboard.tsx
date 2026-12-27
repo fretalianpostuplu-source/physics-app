@@ -324,6 +324,11 @@ export function MathKeyboard({
       setShift((s) => (s === 'once' ? 'off' : s));
       return;
     }
+    if (v === 'GROUP') {
+      onInsert({ type: 'group', body: [] });
+      setShift((s) => (s === 'once' ? 'off' : s));
+      return;
+    }
     if (v === '[□]') {
       onInsert({ type: 'paren', bracket: 'square', body: [] });
       setShift((s) => (s === 'once' ? 'off' : s));
@@ -464,6 +469,10 @@ export function MathKeyboard({
           <path d="M6 6h12m0 0-3-2.5M18 6l-3 2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           <rect x="7" y="11" width="10" height="10" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeDasharray="2.2 1.6" />
         </svg>
+      ) : label === 'GROUP' ? (
+        <svg viewBox="0 0 24 24" className="h-5 w-5" aria-label="Объединить в величину">
+          <rect x="3.5" y="3.5" width="17" height="17" rx="3.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeDasharray="3.2 2.1" />
+        </svg>
       ) : (
         label === 'ν' ? (
           <span className="italic inline-block pr-[0.06em]" style={{ fontFamily: "'Cambria Math', 'STIX Two Math', 'Times New Roman', Georgia, serif" }}>
@@ -550,7 +559,7 @@ export function MathKeyboard({
     'π', '%', '0', ',', '=', '+',
   ];
   const choices: Record<string, string[]> = {
-    '(□)': ['|□|', '[□]'],
+    '(□)': ['|□|', '[□]', 'GROUP'],
     '□ₙ': ['>', '≥', '<', '≤', '≈', '±'],
     '√□': ['³√□', 'ⁿ√□'],
     '·': ['×'],
@@ -559,7 +568,7 @@ export function MathKeyboard({
     'π': ['Δ', 'α', 'ω', 'λ', 'μ', 'ρ', 'φ'],
     '%': ['°', '∞'],
   };
-  const func = ['e', 'ln', 'lg', 'log', 'exp', 'f(x)', '!', '·10ⁿ', '|□|', '≈', '∞', 'const'];
+  const func = ['e', 'ln', 'lg', 'log', 'exp', 'f(x)', '!', '·10ⁿ', '|□|', '≈', '∞', 'const', 'GROUP'];
   const trig = ['rad', 'sin', 'cos', 'tg', 'ctg', '°', 'arcsin', 'arccos', 'arctg', 'arcctg', 'sinh', 'cosh', 'tanh', 'coth'];
   const calculus = ['d/dx', 'd/d□', '∫□dx', '∫□d□', 'Σ', 'lim', 'dx', 'dy', 'Δ', '∞', "y'", 'aₙ', '…'];
 
@@ -795,7 +804,16 @@ export function MathKeyboard({
                       : 'text-[#102A2E] hover:bg-sky-500/15 dark:text-[#E6F4F5] dark:hover:bg-sky-400/20'
                   }`}
                 >
-                  {item}
+                  {item === 'GROUP' ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
+                        <rect x="3.5" y="3.5" width="17" height="17" rx="3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeDasharray="3.2 2.1" />
+                      </svg>
+                      <span className="text-xs">величина</span>
+                    </span>
+                  ) : (
+                    item
+                  )}
                 </span>
               );
             })}

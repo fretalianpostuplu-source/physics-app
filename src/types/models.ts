@@ -11,7 +11,8 @@ export type MathNodeType =
   | 'integral'
   | 'sum'
   | 'limit'
-  | 'vec';
+  | 'vec'
+  | 'group';
 
 export interface MathSymbolNode {
   id: string;
@@ -72,6 +73,14 @@ export interface MathVecNode {
   sup?: MathNode[];
 }
 
+export interface MathGroupNode {
+  id: string;
+  type: 'group';
+  content: MathNode[];
+  sub?: MathNode[];
+  sup?: MathNode[];
+}
+
 export interface MathDiffNode {
   id: string;
   type: 'diff';
@@ -112,6 +121,7 @@ export type MathNode =
   | MathParensNode
   | MathFuncNode
   | MathVecNode
+  | MathGroupNode
   | MathDiffNode
   | MathIntegralNode
   | MathSumNode

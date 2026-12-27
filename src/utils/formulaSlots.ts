@@ -15,6 +15,7 @@ export type SkeletonNode =
   | { type: 'sqrt'; index?: SkeletonNode[]; body: SkeletonNode[] }
   | { type: 'paren'; bracket?: 'round' | 'square'; body: SkeletonNode[] }
   | { type: 'abs'; body: SkeletonNode[] }
+  | { type: 'group'; body: SkeletonNode[] }
   | { type: 'func'; name: FuncNode['name']; base?: SkeletonNode[]; arg: SkeletonNode[] }
   | { type: 'diff'; target: SkeletonNode[]; variable?: SkeletonNode[] }
   | { type: 'integral'; target: SkeletonNode[]; variable?: SkeletonNode[] }
@@ -168,6 +169,18 @@ function tokenizeTerm(nodes: MathNode[]): TermUnit[] {
       continue;
     }
 
+    // Явно объединённая величина (например x(t), p_пара(T)) — единая плитка
+    if (n.type === 'group') {
+      const atom: MathNode[] = [n];
+      i++;
+      while (nodes[i]?.type === 'sub' || nodes[i]?.type === 'sup') {
+        atom.push(nodes[i]);
+        i++;
+      }
+      units.push({ kind: 'atom', nodes: atom });
+      continue;
+    }
+
     // Вектор — единая плитка вместе с возможными индексами/степенями
     if (n.type === 'vec') {
       const atom: MathNode[] = [n];
@@ -283,6 +296,9 @@ function toPlainSkeleton(nodes: MathNode[]): SkeletonNode[] {
         break;
       case 'abs':
         out.push({ type: 'abs', body: toPlainSkeleton(n.body) });
+        break;
+      case 'group':
+        out.push({ type: 'group', body: toPlainSkeleton(n.body) });
         break;
       case 'func':
         out.push({
@@ -691,6 +707,9 @@ function reconstructAst(skeleton: SkeletonNode[], placed: Record<string, TokenTi
         break;
       case 'abs':
         out.push({ type: 'abs', body: reconstructAst(sn.body, placed) });
+        break;
+      case 'group':
+        out.push({ type: 'group', body: reconstructAst(sn.body, placed) });
         break;
       case 'func':
         out.push({

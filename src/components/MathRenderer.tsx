@@ -99,6 +99,7 @@ function hasMathVector(nodes: MathNode[]): boolean {
         if (node.sup && hasMathVector(node.sup)) return true;
         break;
       case 'parens':
+      case 'group':
         if (hasMathVector(node.content)) return true;
         if (node.sup && hasMathVector(node.sup)) return true;
         break;
@@ -122,6 +123,15 @@ function hasMathVector(nodes: MathNode[]): boolean {
   return false;
 }
 
+function hasMathRoot(nodes: MathNode[]): boolean {
+  for (const node of nodes) {
+    if (node.type === 'root') return true;
+    if ((node.type === 'parens' || node.type === 'vec' || node.type === 'group') && hasMathRoot(node.content)) return true;
+    if (node.type === 'fraction' && (hasMathRoot(node.num) || hasMathRoot(node.den))) return true;
+  }
+  return false;
+}
+
 function renderNodesList(nodes: MathNode[]): React.ReactNode[] {
   const result: React.ReactNode[] = [];
   let i = 0;
@@ -140,7 +150,7 @@ function renderNodesList(nodes: MathNode[]): React.ReactNode[] {
           i += 2;
           continue;
         }
-        if ((node.type === 'root' || node.type === 'fraction' || node.type === 'vec') && next.sup) {
+        if ((node.type === 'root' || node.type === 'fraction' || node.type === 'vec' || node.type === 'group') && next.sup) {
           result.push(renderNode({ ...node, sup: next.sup }));
           i += 2;
           continue;
@@ -288,6 +298,15 @@ function renderNode(node: MathNode, isUnary = false): React.ReactNode {
       );
     }
 
+    case 'group': {
+      return (
+        <span key={node.id} className="inline-flex items-center align-middle">
+          <span className="inline-flex items-center">{renderNodesList(node.content)}</span>
+          {renderSupSub(node.sub, node.sup)}
+        </span>
+      );
+    }
+
     case 'vec': {
       return (
         <span key={node.id} className="inline-flex items-center align-middle">
@@ -318,8 +337,9 @@ function renderNode(node: MathNode, isUnary = false): React.ReactNode {
         );
       }
       const isMul = node.value === '·' || node.value === '×';
-      const isComfortable = ['=', '<', '>', '≤', '≥', '≈', '≠', '+', '-', '−', '±'].includes(node.value);
-      const paddingClass = isMul ? 'px-[3px]' : isComfortable ? 'px-1.5' : 'px-0.5';
+      const isRel = ['=', '<', '>', '≤', '≥', '≈', '≠'].includes(node.value);
+      const isAdd = ['+', '-', '−', '±'].includes(node.value);
+      const paddingClass = isMul ? 'px-[3px]' : isRel ? 'px-[4.5px]' : isAdd ? 'px-[4.8px]' : 'px-0.5';
       return (
         <span key={node.id} className={`not-italic ${paddingClass} font-sans whitespace-nowrap`}>
           {displayValue}
@@ -353,7 +373,7 @@ function renderNode(node: MathNode, isUnary = false): React.ReactNode {
       return (
         <span key={node.id} className="inline-flex items-center ml-0.5 mr-0.5 align-middle whitespace-nowrap">
           {node.index && (
-            <span className="z-10 self-start -translate-y-1 text-[0.65em] leading-none not-italic font-sans mr-[-4px]">
+            <span className="z-10 self-start pt-[0.06em] text-[0.6em] leading-none not-italic font-sans mr-[-0.18em]">
               {node.index.length ? renderNodesList(node.index) : <span className="inline-block h-3 w-3 rounded-sm border border-dashed border-current" />}
             </span>
           )}
@@ -376,7 +396,7 @@ function renderNode(node: MathNode, isUnary = false): React.ReactNode {
                 />
               </svg>
             </span>
-            <span className={`inline-flex items-center border-t-[1.5px] border-current ${hasMathVector(node.content) ? 'pt-[0.5em]' : 'pt-[2px]'} pl-[2px] pr-[3px] leading-none`}>
+            <span className={`inline-flex items-center border-t-[1.5px] border-current ${hasMathVector(node.content) ? 'pt-[0.52em]' : hasMathRoot(node.content) ? 'pt-[0.28em]' : 'pt-[2px]'} pl-[2px] pr-[3px] leading-none`}>
               {renderNodesList(node.content)}
             </span>
           </span>

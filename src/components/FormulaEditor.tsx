@@ -64,6 +64,7 @@ function hasVisualVector(nodes: Slot): boolean {
       case 'sup':
       case 'abs':
       case 'paren':
+      case 'group':
         if (hasVisualVector(n.body)) return true;
         break;
       case 'func':
@@ -78,6 +79,15 @@ function hasVisualVector(nodes: Slot): boolean {
       default:
         break;
     }
+  }
+  return false;
+}
+
+function hasVisualRoot(nodes: Slot): boolean {
+  for (const n of nodes) {
+    if (n.type === 'sqrt') return true;
+    if ((n.type === 'paren' || n.type === 'abs' || n.type === 'vec' || n.type === 'group') && hasVisualRoot(n.body)) return true;
+    if (n.type === 'frac' && (hasVisualRoot(n.num) || hasVisualRoot(n.den))) return true;
   }
   return false;
 }
@@ -390,12 +400,14 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
           let view: ReactNode;
           switch (n.type) {
             case 'char': {
-              const isOp = ['=', '<', '>', '≤', '≥', '≈', '≠', '+', '−', '-', '·', '×', '±'].includes(n.value);
+              const isRel = ['=', '<', '>', '≤', '≥', '≈', '≠'].includes(n.value);
+              const isAdd = ['+', '−', '-', '±'].includes(n.value);
+              const isMul = ['·', '×'].includes(n.value);
               const isWord = n.value.length > 1;
               view = (
                 <span
                   onClick={target}
-                  className={`cursor-text ${isOp ? 'px-1' : isWord ? 'px-1' : 'px-0'}`}
+                  className={`cursor-text ${isRel ? 'px-[3px]' : isAdd ? 'px-[3.2px]' : isMul ? 'px-[2px]' : isWord ? 'px-1' : 'px-0'}`}
                 >
                   {n.value}
                 </span>
@@ -444,7 +456,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                         e.stopPropagation();
                         setCursor({ path: indexPath, index: n.index!.length });
                       }}
-                      className="z-10 self-start -translate-y-2 text-[0.65em] leading-none mr-[-4px]"
+                      className="z-10 self-start pt-[0.06em] text-[0.6em] leading-none mr-[-0.18em]"
                     >
                       {child(n.index, indexPath, true)}
                     </span>
@@ -468,7 +480,7 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                         />
                       </svg>
                     </span>
-                    <span className={`inline-flex items-center border-t-[1.5px] border-current ${hasVisualVector(n.body) ? 'pt-[0.55em]' : 'pt-[2px]'} pl-[2px] pr-[3px] leading-none`}>
+                    <span className={`inline-flex items-center border-t-[1.5px] border-current ${hasVisualVector(n.body) ? 'pt-[0.55em]' : hasVisualRoot(n.body) ? 'pt-[0.28em]' : 'pt-[3px]'} pl-[2px] pr-[3px] leading-none`}>
                       {child(n.body, bodyPath)}
                     </span>
                   </span>
@@ -589,6 +601,16 @@ export function FormulaEditor({ formula, defaultFolderId, onCancel, onSaved }: F
                     </svg>
                   </span>
                   <span className="inline-flex items-center">{child(n.body, basePath)}</span>
+                </span>
+              );
+              break;
+            case 'group':
+              view = (
+                <span
+                  onClick={target}
+                  className="inline-flex items-center mx-0.5 px-1 py-0.5 rounded-lg border border-dashed border-[#0E7490]/65 dark:border-[#2DD4BF]/55 bg-[#0E7490]/5 dark:bg-[#14B8A6]/10"
+                >
+                  {child(n.body, basePath)}
                 </span>
               );
               break;
