@@ -216,7 +216,7 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
           </div>}
         </div>
         <div className="bg-[#EDF6F7] dark:bg-[#0E1A1C]/80 p-3 rounded-xl overflow-x-auto border border-transparent dark:border-[#243D42]">
-          <div className="w-max min-w-full flex items-center justify-center text-center">
+          <div className="shrink-0 w-max min-w-full flex items-center justify-center text-center">
             <MathRenderer nodes={formula.lhs} />
             <span className="font-sans px-[8.5px] shrink-0">{formula.relations?.[0] ?? '='}</span>
             {formula.rhsParts.map((part, idx) => (

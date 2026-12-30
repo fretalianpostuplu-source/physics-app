@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Formula } from '../types/models';
 import type { MathNode as AstMathNode } from '../utils/formulaAst';
@@ -73,38 +73,75 @@ function findSlotAt(x: number, y: number): string | null {
   return null;
 }
 
-function visualLength(nodes: AstMathNode[]): number {
-  let len = 0;
-  for (const n of nodes) {
-    switch (n.type) {
-      case 'char':
-        len += n.value.trim().length;
-        break;
-      case 'sub':
-      case 'sup':
-        len += visualLength(n.body) * 0.55;
-        break;
-      case 'vec':
-      case 'group':
-        len += visualLength(n.body);
-        break;
-      case 'abs':
-      case 'paren':
-        len += visualLength(n.body) + 0.8;
-        break;
-      case 'func':
-        len +=
-          n.name.length +
-          0.4 +
-          visualLength(n.arg) +
-          (n.base ? visualLength(n.base) * 0.5 : 0);
-        break;
-      default:
-        len += 2;
-        break;
+function AutoFitTile({ children }: { children: React.ReactNode }) {
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLSpanElement | null>(null);
+  const [scale, setScale] = useState(1);
+
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    const content = contentRef.current;
+    if (!box || !content) return;
+    const availW = box.clientWidth;
+    const contentW = content.scrollWidth;
+    if (!availW || !contentW) {
+      setScale(1);
+      return;
     }
-  }
-  return len;
+    const next = contentW > availW ? Math.max(0.55, availW / contentW) : 1;
+    setScale((prev) => (Math.abs(prev - next) > 0.02 ? next : prev));
+  }, [children]);
+
+  return (
+    <div ref={boxRef} className="w-full h-full flex items-center justify-center">
+      <span
+        ref={contentRef}
+        className="inline-flex items-center justify-center whitespace-nowrap text-[15px] leading-none font-serif"
+        style={scale < 1 ? { transform: 'scale(' + scale + ')', transformOrigin: 'center center' } : undefined}
+      >
+        {children}
+      </span>
+    </div>
+  );
+}
+
+function AutoFitFormula({ children, depsKey }: { children: React.ReactNode; depsKey: string }) {
+  const outerRef = useRef<HTMLDivElement | null>(null);
+  const innerRef = useRef<HTMLDivElement | null>(null);
+  const [scale, setScale] = useState(1);
+
+  useLayoutEffect(() => {
+    const outer = outerRef.current;
+    const inner = innerRef.current;
+    if (!outer || !inner) return;
+    const measure = () => {
+      const avail = outer.clientWidth - 4;
+      const needed = inner.scrollWidth;
+      if (!avail || !needed) {
+        setScale(1);
+        return;
+      }
+      const next = needed > avail ? Math.max(0.58, avail / needed) : 1;
+      setScale((prev) => (Math.abs(prev - next) > 0.015 ? next : prev));
+    };
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    ro?.observe(outer);
+    ro?.observe(inner);
+    return () => ro?.disconnect();
+  }, [depsKey]);
+
+  return (
+    <div ref={outerRef} className="flex-1 w-full flex items-center justify-center overflow-hidden py-4">
+      <div
+        ref={innerRef}
+        className="inline-flex flex-wrap items-center justify-center gap-1.5 text-center max-w-full"
+        style={scale < 1 ? { transform: 'scale(' + scale + ')', transformOrigin: 'center center' } : undefined}
+      >
+        {children}
+      </div>
+    </div>
+  );
 }
 
 const VectorArrow = () => (
@@ -1169,21 +1206,6 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     return elements;
   };
 
-  const getTileFontClass = (tile: TokenTile, inSlot: boolean): string => {
-    const vLen = visualLength(tile.nodes);
-    const hasFunc = tile.nodes.some((n) => n.type === 'func');
-    if (inSlot) {
-      if (vLen >= 5.5) return 'text-[9.5px] leading-none tracking-tighter font-serif whitespace-nowrap';
-      if (hasFunc || vLen >= 4) return 'text-[11px] leading-none tracking-tight font-serif whitespace-nowrap';
-      if (vLen >= 2.6) return 'text-[13px] leading-none font-serif whitespace-nowrap';
-      return 'text-[16px] leading-none font-serif whitespace-nowrap';
-    }
-    if (vLen >= 5.5) return 'text-[9.5px] leading-none tracking-tighter font-serif whitespace-nowrap';
-    if (hasFunc || vLen >= 4) return 'text-[11px] leading-none tracking-tight font-serif whitespace-nowrap';
-    if (vLen >= 2.6) return 'text-[14px] leading-none font-serif whitespace-nowrap';
-    return 'text-[18px] leading-none font-serif whitespace-nowrap';
-  };
-
   const renderSkeletonList = (nodes: SkeletonNode[], inScript = false): React.ReactNode => {
     const out: React.ReactNode[] = [];
     for (let i = 0; i < nodes.length; i++) {
@@ -1414,7 +1436,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
         const isWrong = wrongSlotIds.has(node.slotId) && status === 'wrong';
         const isCorrect = status === 'correct' && cardPhase !== 'entering';
 
-        let cls = 'w-[38px] h-[38px] min-w-[38px] shrink-0 rounded-lg border-[1.5px] inline-flex items-center justify-center align-middle transition-colors touch-none select-none';
+        let cls = (visibleTile ? 'min-w-[38px] w-auto px-1.5' : 'w-[38px] min-w-[38px]') + ' h-[38px] shrink-0 rounded-lg border-[1.5px] inline-flex items-center justify-center align-middle transition-colors touch-none select-none';
 
         if (isCorrect) {
           cls += ' border-emerald-500 bg-emerald-500/15';
@@ -1439,13 +1461,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             }}
           >
             {visibleTile ? (
-              <span
-                className={`text-[#102A2E] dark:text-[#E6F4F5] whitespace-nowrap ${
-                  visibleTile.nodes.some((n) => n.type === 'func')
-                    ? 'text-[11px] leading-none whitespace-nowrap'
-                    : getTileFontClass(visibleTile, true)
-                }`}
-              >
+              <span className="text-[#102A2E] dark:text-[#E6F4F5] text-[15px] leading-none font-serif whitespace-nowrap">
                 {renderTileNodes(visibleTile.nodes)}
               </span>
             ) : null}
@@ -1578,7 +1594,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
       </div>
 
       {dragging && (() => {
-        const dragBoxCls = `w-[44px] h-[44px] rounded-lg flex items-center justify-center shadow-md opacity-90 ${tileBg}`;
+        const dragBoxCls = "min-w-[44px] w-auto px-2 h-[44px] rounded-lg flex items-center justify-center shadow-md opacity-90 " + tileBg;
         return createPortal(
           <div
             className="fixed pointer-events-none z-50"
@@ -1589,13 +1605,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             }}
           >
             <div className={dragBoxCls}>
-              <span
-                className={
-                  dragging.tile.nodes.some((n) => n.type === 'func')
-                    ? 'text-[11px] leading-none whitespace-nowrap'
-                    : getTileFontClass(dragging.tile, true)
-                }
-              >
+              <span className="text-[15px] leading-none font-serif whitespace-nowrap">
                 {renderTileNodes(dragging.tile.nodes)}
               </span>
             </div>
@@ -1680,18 +1690,16 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                           return (
                             <div
                               key={t.id}
-                              className={`w-full aspect-square rounded-lg p-1 flex items-center justify-center overflow-hidden whitespace-nowrap font-serif select-none touch-none cursor-grab active:cursor-grabbing ${tileBg}`}
+                              className={`w-full aspect-square rounded-lg p-1 flex items-center justify-center whitespace-nowrap font-serif select-none touch-none cursor-grab active:cursor-grabbing ${tileBg}`}
                               onPointerDown={(e) => startDrag(e, t, null)}
                             >
-                              <span className={getTileFontClass(t, false)}>
-                                {renderTileNodes(t.nodes)}
-                              </span>
+                              <AutoFitTile>{renderTileNodes(t.nodes)}</AutoFitTile>
                             </div>
                           );
                         })}
                       </div>
 
-                      <div className="flex-1 flex flex-wrap items-center justify-center gap-1.5 py-4 text-center">
+                      <AutoFitFormula depsKey={currentFormula.id + '-' + roundKey + '-' + Object.keys(placed).length}>
                         <div className="inline-flex items-center gap-1 font-serif text-[#102A2E] dark:text-[#E6F4F5]">
                           <MathRenderer
                             nodes={currentFormula.lhs}
@@ -1700,12 +1708,12 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                           <span className="text-[24px] leading-none font-sans">{currentFormula.relations?.[0] ?? '='}</span>
                         </div>
                         {renderSkeletonList(puzzle.skeleton)}
-                      </div>
+                      </AutoFitFormula>
                     </>
                   ) : (
                     <>
                       <div className="rounded-2xl bg-[#EDF6F7] border border-transparent dark:bg-[#0E1A1C]/80 dark:border-[#243D42] px-4 py-5 flex items-center overflow-x-auto min-h-[108px]">
-                        <div className="w-max min-w-full flex items-center justify-center">
+                        <div className="shrink-0 w-max min-w-full flex items-center justify-center">
                           <MathRenderer className="text-xl text-[#102A2E] dark:text-[#E6F4F5]" nodes={fullAnswerNodes}/>
                         </div>
                       </div>
@@ -1789,7 +1797,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                     </h4>
 
                     <div className="rounded-2xl bg-[#EDF6F7] border border-transparent dark:bg-[#0E1A1C]/80 dark:border-[#243D42] px-4 py-3 flex items-center overflow-x-auto shrink-0">
-                      <div className="w-max min-w-full flex items-center justify-center">
+                      <div className="shrink-0 w-max min-w-full flex items-center justify-center">
                         <MathRenderer nodes={fullAnswerNodes} className="text-xl text-[#102A2E] dark:text-[#E6F4F5]" />
                       </div>
                     </div>

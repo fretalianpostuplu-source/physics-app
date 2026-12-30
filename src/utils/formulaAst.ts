@@ -373,6 +373,22 @@ export function extractSymbols(nodes: Slot): Array<{ tileKey: string; node: Stor
             }
             continue;
           }
+          if (next?.type === 'paren' || next?.type === 'abs') {
+            continue;
+          }
+          if (next?.type === 'group' && next.body.length > 0) {
+            i++;
+            const { subs, endIndex } = collectTrailing(slot, i);
+            i = endIndex;
+            const subSuffix = subs.map(s => '_' + serializeAst(s.body)).join('');
+            add('Δ' + serializeAst(next.body) + subSuffix, {
+              id: nodeId(),
+              type: 'group',
+              content: [{ id: nodeId(), type: 'symbol', base: 'Δ' }, ...toStored(next.body)],
+              ...(subs.length ? { sub: toStored(subs.flatMap(s => s.body)) } : {}),
+            });
+            continue;
+          }
         }
 
         const { subs, endIndex } = collectTrailing(slot, i);

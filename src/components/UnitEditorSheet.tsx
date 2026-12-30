@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { backspaceAt, deserializeAst, insertAt, moveCursor, serializeAst, type Cursor, type MathNode, type Slot } from '../utils/formulaAst';
 
 interface Props { unit: string; unitIndex?: number; onDone: (unit: string) => void; onClose: () => void }
@@ -8,6 +8,16 @@ const DRAFT_KEY = 'physics-unit-draft-v1';
 const units = ['м', 'с', 'кг', 'Н', 'Дж', 'Вт', 'Па', 'А', 'В', 'Ом', 'Кл', 'Тл', 'Гц', 'рад', 'К', 'моль', 'Вб', 'Ф', 'Гн', 'эВ', 'к', 'М', 'мк', 'н', 'см'];
 const base = 'rounded-xl border border-[#D8ECEE] bg-white text-[#102A2E] transition-all duration-75 active:scale-[0.92] active:brightness-125 dark:active:bg-teal-500/30 active:bg-slate-300/80 active:ring-1 active:ring-teal-400/50 dark:border-[#243D42] dark:bg-[#162629] dark:text-[#E6F4F5]';
 const supMap: Record<string, string> = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', '⁻': '-' };
+
+function haptic(ms: number) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(ms);
+    }
+  } catch {
+    // ignore unsupported environments
+  }
+}
 
 function parseUnitAst(unit: string): Slot {
   try {
@@ -49,6 +59,8 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
   const [cursor, setCursor] = useState<Cursor>(() => initialDraft?.cursor ?? { path: [], index: ast.length });
   const [tab, setTab] = useState<'si' | 'rus' | 'eng'>(() => initialDraft?.tab ?? 'si');
   const [shift, setShift] = useState<'off' | 'once' | 'locked'>('off');
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const caretRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     try {
@@ -58,6 +70,20 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
     }
   }, [unitIndex, ast, cursor, tab]);
 
+  useLayoutEffect(() => {
+    const container = scrollRef.current;
+    const caretEl = caretRef.current;
+    if (!container || !caretEl) return;
+    const cRect = container.getBoundingClientRect();
+    const kRect = caretEl.getBoundingClientRect();
+    const pad = 28;
+    if (kRect.right > cRect.right - pad) {
+      container.scrollLeft += kRect.right - (cRect.right - pad);
+    } else if (kRect.left < cRect.left + pad) {
+      container.scrollLeft -= cRect.left + pad - kRect.left;
+    }
+  }, [cursor, ast]);
+
   const clearDraft = () => {
     try {
       localStorage.removeItem(DRAFT_KEY);
@@ -65,7 +91,7 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
       // ignore storage errors
     }
   };
-  const handleDone = () => { clearDraft(); onDone(serializeAst(ast)); };
+  const handleDone = () => { haptic(10); clearDraft(); onDone(serializeAst(ast)); };
   const handleClose = () => { clearDraft(); onClose(); };
   const clone = (nodes: Slot): Slot => JSON.parse(JSON.stringify(nodes)) as Slot;
   const insert = (node: MathNode) => { const next = clone(ast); const nextCursor = insertAt(next, cursor, node); setAst(next); setCursor(nextCursor); };
@@ -76,7 +102,9 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
   const render = (nodes: Slot, path: string[] = []): ReactNode => {
     const isCurrentSlot = cursor.path.join('/') === path.join('/');
     const caret = (idx: number, keyId: string) =>
-      isCurrentSlot && cursor.index === idx ? <i key={keyId} className="mx-px h-[1.15em] w-[2px] shrink-0 animate-pulse bg-[#0E7490]" /> : null;
+      isCurrentSlot && cursor.index === idx ? (
+        <i ref={caretRef} key={keyId} className="mx-px h-[1.15em] w-[2px] shrink-0 animate-pulse bg-[#0E7490]" />
+      ) : null;
     const renderNode = (node: MathNode, idx: number): ReactNode => {
       if (node.type === 'char') {
         return (
@@ -225,7 +253,7 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
       type="button"
       key={label}
       aria-label={label === '←' ? 'Влево' : label === '→' ? 'Вправо' : undefined}
-      onClick={action}
+      onClick={() => { haptic(10); action(); }}
       onMouseDown={e => e.preventDefault()}
       className={`${base} flex min-h-9 items-center justify-center ${small ? 'text-xs' : 'text-sm font-medium'}`}
     >
@@ -244,9 +272,9 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
   );
   const typeLetter = (letter: string) => { chars(shift === 'off' ? letter : letter.toUpperCase()); if (shift === 'once') setShift('off'); };
   const switchLayout = (layout: 'si' | 'rus' | 'eng') => setTab(layout);
-  const toggleShift = () => setShift(current => current === 'off' ? 'once' : current === 'once' ? 'locked' : 'off');
+  const toggleShift = () => { haptic(10); setShift(current => current === 'off' ? 'once' : current === 'once' ? 'locked' : 'off'); };
   const shiftKey = <button type="button" onClick={toggleShift} onMouseDown={e => e.preventDefault()} className={`${base} relative flex min-h-9 items-center justify-center px-1 text-sm font-medium ${shift === 'locked' ? 'bg-[#B8E5E8] ring-2 ring-[#0E7490] dark:bg-[#164B50]' : shift === 'once' ? 'bg-[#D8ECEE] dark:bg-[#243D42]' : ''}`}>⇧{shift === 'locked' && <i className="absolute bottom-1 h-0.5 w-3 rounded bg-current" />}</button>;
-  const letterKey = (letter: string) => <button type="button" key={letter} onClick={() => typeLetter(letter)} onMouseDown={e => e.preventDefault()} className={`${base} flex min-h-9 items-center justify-center px-0.5 text-xs font-medium`}>{shift === 'off' ? letter : letter.toUpperCase()}</button>;
+  const letterKey = (letter: string) => <button type="button" key={letter} onClick={() => { haptic(10); typeLetter(letter); }} onMouseDown={e => e.preventDefault()} className={`${base} flex min-h-9 items-center justify-center px-0.5 text-xs font-medium`}>{shift === 'off' ? letter : letter.toUpperCase()}</button>;
   const space = key('Пробел', () => chars(' '));
   const bottomRow = (
     <div className="mt-1 grid grid-cols-6 gap-1">
@@ -262,8 +290,15 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
           <h2 className="font-semibold">Единица измерения</h2>
           <button type="button" onClick={handleDone} onMouseDown={e => e.preventDefault()} className="rounded-xl bg-[#0E6B74] px-4 py-2 text-sm font-semibold text-white dark:bg-[#14B8A6] dark:text-[#0B1517]">Готово</button>
         </div>
-        <div className="mb-3 flex min-h-20 items-center justify-center overflow-x-auto rounded-2xl border border-[#D8ECEE] bg-white px-4 py-3 text-xl dark:border-[#243D42] dark:bg-[#162629] cursor-pointer" onClick={() => setCursor({ path: [], index: ast.length })} onMouseDown={e => e.preventDefault()}>
-          {ast.length ? render(ast) : <span className="inline-flex items-center gap-2"><i className="h-[1.15em] w-[2px] shrink-0 animate-pulse bg-[#0E7490]" /><span className="text-sm text-[#8FA9AD]">Единица измерения</span></span>}
+        <div
+          ref={scrollRef}
+          className="mb-3 flex min-h-20 items-center overflow-x-auto overscroll-x-contain rounded-2xl border border-[#D8ECEE] bg-white py-3 text-xl dark:border-[#243D42] dark:bg-[#162629] cursor-pointer"
+          onClick={() => setCursor({ path: [], index: ast.length })}
+          onMouseDown={e => e.preventDefault()}
+        >
+          <div className="shrink-0 w-max min-w-full flex items-center justify-center px-4">
+            {ast.length ? render(ast) : <span className="inline-flex items-center gap-2"><i ref={caretRef} className="h-[1.15em] w-[2px] shrink-0 animate-pulse bg-[#0E7490]" /><span className="text-sm text-[#8FA9AD]">Единица измерения</span></span>}
+          </div>
         </div>
         <div className="mb-2 grid grid-cols-7 gap-1">
           {key('СИ', () => switchLayout('si'), true)}
@@ -277,7 +312,7 @@ export function UnitEditorSheet({ unit, unitIndex = 0, onDone, onClose }: Props)
         {tab === 'si' ? (
           <>
             <div className="grid grid-cols-6 gap-1">
-              <button type="button" aria-label="Вставить дробь" onClick={() => insert({ type: 'frac', num: [], den: [] })} onMouseDown={e => e.preventDefault()} className={`${base} flex min-h-9 items-center justify-center`}>
+              <button type="button" aria-label="Вставить дробь" onClick={() => { haptic(10); insert({ type: 'frac', num: [], den: [] }); }} onMouseDown={e => e.preventDefault()} className={`${base} flex min-h-9 items-center justify-center`}>
                 <svg viewBox="0 0 24 24" className="h-6 w-6">
                   <rect x="8" y="1" width="8" height="7" rx="1" fill="none" stroke="currentColor" strokeDasharray="2 1.5" />
                   <path d="M3 12h18" stroke="currentColor" strokeWidth="1.5" />

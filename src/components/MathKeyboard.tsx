@@ -19,6 +19,16 @@ interface PopupState {
   anchorEl: HTMLElement;
 }
 
+function haptic(ms: number) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(ms);
+    }
+  } catch {
+    // ignore unsupported environments
+  }
+}
+
 const base =
   'rounded-xl border border-[#D8ECEE] bg-white text-[#102A2E] transition-all duration-75 active:scale-[0.92] active:brightness-125 dark:active:bg-teal-500/30 active:bg-slate-300/80 active:ring-1 active:ring-teal-400/50 dark:border-[#243D42] dark:bg-[#162629] dark:text-[#E6F4F5]';
 const lowerGreek = 'αβγδεζηθικλμνξοπρστυφχψω'.split('');
@@ -55,6 +65,7 @@ export function MathKeyboard({
   const pressedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const triggerPressEffect = (keyLabel: string) => {
+    haptic(10);
     setPressedKey(keyLabel);
     if (pressedTimerRef.current) clearTimeout(pressedTimerRef.current);
     pressedTimerRef.current = setTimeout(() => {
@@ -81,6 +92,7 @@ export function MathKeyboard({
   const choosePopupOption = (value: string) => {
     if (popupSelectionRef.current) return;
     popupSelectionRef.current = true;
+    haptic(12);
     didOpenPopupRef.current = false;
     hoveredChoiceRef.current = null;
     if (value === 'English') {
@@ -188,6 +200,9 @@ export function MathKeyboard({
     const move = (event: PointerEvent) => {
       if (!popupOpenRef.current) return;
       const choice = pickChoiceByPointer(event.clientX, event.clientY);
+      if (choice && choice !== hoveredChoiceRef.current) {
+        haptic(8);
+      }
       hoveredChoiceRef.current = choice;
       setHoveredChoice(choice);
     };
@@ -406,6 +421,7 @@ export function MathKeyboard({
           holdTimerRef.current = setTimeout(() => {
             didOpenPopupRef.current = true;
             popupOpenRef.current = true;
+            haptic(18);
             hoveredChoiceRef.current = null;
             setHoveredChoice(null);
             setPopup({ key: label, items: options, anchorEl: currentAnchor });
@@ -508,6 +524,7 @@ export function MathKeyboard({
           if (isHoldable) {
             holdTimerRef.current = setTimeout(() => {
               holdIntervalRef.current = setInterval(() => {
+                haptic(6);
                 action();
               }, 100);
             }, 400);
@@ -541,8 +558,10 @@ export function MathKeyboard({
     );
   };
 
-  const toggleShift = () =>
+  const toggleShift = () => {
+    haptic(10);
     setShift((current) => (current === 'off' ? 'once' : current === 'once' ? 'lock' : 'off'));
+  };
 
   const grid = (items: string[], columns: number) => (
     <div style={{ gridTemplateColumns: `repeat(${columns},minmax(0,1fr))` }} className="grid gap-1">
@@ -594,6 +613,7 @@ export function MathKeyboard({
             holdTimerRef.current = setTimeout(() => {
               didOpenPopupRef.current = true;
               popupOpenRef.current = true;
+              haptic(18);
               hoveredChoiceRef.current = null;
               setHoveredChoice(null);
               setPopup({ key: 'letter-layout', items: ['English', 'Русский'], anchorEl: currentAnchor });
@@ -786,6 +806,7 @@ export function MathKeyboard({
                   data-popup-choice={item}
                   key={item}
                   onPointerEnter={() => {
+                    if (hoveredChoiceRef.current !== item) haptic(8);
                     hoveredChoiceRef.current = item;
                     setHoveredChoice(item);
                   }}
