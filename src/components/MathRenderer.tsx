@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { MathNode, MathFuncNode } from '../types/models';
 
 interface MathRendererProps {
@@ -10,9 +10,68 @@ export const MathRenderer: React.FC<MathRendererProps> = ({ nodes, className = '
   if (!nodes || nodes.length === 0) return <span className="text-gray-400">□</span>;
 
   return (
-    <span className={`inline-flex items-center flex-wrap gap-x-0 font-serif italic text-base sm:text-lg ${className}`}>
+    <span className={`inline-flex items-center flex-nowrap whitespace-nowrap gap-x-0 font-serif italic text-base sm:text-lg ${className}`}>
       {renderNodesList(nodes)}
     </span>
+  );
+};
+
+
+interface AutoFitBoxProps {
+  children: React.ReactNode;
+  className?: string;
+  innerClassName?: string;
+  minScale?: number;
+  depsKey?: string | number;
+}
+
+export const AutoFitBox: React.FC<AutoFitBoxProps> = ({
+  children,
+  className = '',
+  innerClassName = '',
+  minScale = 0.32,
+  depsKey,
+}) => {
+  const outerRef = useRef<HTMLDivElement | null>(null);
+  const innerRef = useRef<HTMLDivElement | null>(null);
+  const [scale, setScale] = useState(1);
+
+  useLayoutEffect(() => {
+    const outer = outerRef.current;
+    const inner = innerRef.current;
+    if (!outer || !inner) return;
+    const measure = () => {
+      const cs = getComputedStyle(outer);
+      const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const avail = outer.clientWidth - padX - 4;
+      const needed = inner.scrollWidth;
+      if (avail <= 0 || needed <= 0) {
+        setScale(1);
+        return;
+      }
+      const next = needed > avail ? Math.max(minScale, avail / needed) : 1;
+      setScale((prev) => (Math.abs(prev - next) > 0.01 ? next : prev));
+    };
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    ro?.observe(outer);
+    ro?.observe(inner);
+    return () => ro?.disconnect();
+  }, [depsKey, minScale]);
+
+  return (
+    <div
+      ref={outerRef}
+      className={'w-full flex items-center justify-center overflow-hidden ' + className}
+    >
+      <div
+        ref={innerRef}
+        className={'inline-flex flex-nowrap items-center justify-center w-max shrink-0 py-1 ' + innerClassName}
+        style={scale < 1 ? { transform: 'scale(' + scale + ')', transformOrigin: 'center center' } : undefined}
+      >
+        {children}
+      </div>
+    </div>
   );
 };
 

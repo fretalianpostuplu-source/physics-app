@@ -21,7 +21,7 @@ import {
   shuffleIds,
 } from '../utils/trainingSession';
 import { buildIdentifyOptions, IdentifyOption } from '../utils/identifyOptions';
-import { MathRenderer, UnitRenderer } from './MathRenderer';
+import { AutoFitBox, MathRenderer, UnitRenderer } from './MathRenderer';
 
 interface TrainingViewProps {
   formulas: Formula[];
@@ -101,45 +101,6 @@ function AutoFitTile({ children }: { children: React.ReactNode }) {
       >
         {children}
       </span>
-    </div>
-  );
-}
-
-function AutoFitFormula({ children, depsKey }: { children: React.ReactNode; depsKey: string }) {
-  const outerRef = useRef<HTMLDivElement | null>(null);
-  const innerRef = useRef<HTMLDivElement | null>(null);
-  const [scale, setScale] = useState(1);
-
-  useLayoutEffect(() => {
-    const outer = outerRef.current;
-    const inner = innerRef.current;
-    if (!outer || !inner) return;
-    const measure = () => {
-      const avail = outer.clientWidth - 4;
-      const needed = inner.scrollWidth;
-      if (!avail || !needed) {
-        setScale(1);
-        return;
-      }
-      const next = needed > avail ? Math.max(0.58, avail / needed) : 1;
-      setScale((prev) => (Math.abs(prev - next) > 0.015 ? next : prev));
-    };
-    measure();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
-    ro?.observe(outer);
-    ro?.observe(inner);
-    return () => ro?.disconnect();
-  }, [depsKey]);
-
-  return (
-    <div ref={outerRef} className="flex-1 w-full flex items-center justify-center overflow-hidden py-4">
-      <div
-        ref={innerRef}
-        className="inline-flex flex-wrap items-center justify-center gap-1.5 text-center max-w-full"
-        style={scale < 1 ? { transform: 'scale(' + scale + ')', transformOrigin: 'center center' } : undefined}
-      >
-        {children}
-      </div>
     </div>
   );
 }
@@ -1241,7 +1202,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             className={
               inScript
                 ? 'text-[1em] leading-none font-serif text-[#102A2E] dark:text-[#E6F4F5]'
-                : 'mx-0.5 text-[22px] leading-none font-serif text-[#102A2E] dark:text-[#E6F4F5]'
+                : 'mx-0.5 shrink-0 whitespace-nowrap text-[22px] leading-none font-serif text-[#102A2E] dark:text-[#E6F4F5]'
             }
           >
             {node.value === '-' ? '−' : node.value}
@@ -1699,8 +1660,8 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                         })}
                       </div>
 
-                      <AutoFitFormula depsKey={currentFormula.id + '-' + roundKey + '-' + Object.keys(placed).length}>
-                        <div className="inline-flex items-center gap-1 font-serif text-[#102A2E] dark:text-[#E6F4F5]">
+                      <AutoFitBox className="flex-1 py-4" innerClassName="gap-1.5 text-center" minScale={0.32} depsKey={currentFormula.id + '-' + roundKey + '-' + Object.keys(placed).length}>
+                        <div className="inline-flex items-center gap-1 shrink-0 font-serif text-[#102A2E] dark:text-[#E6F4F5]">
                           <MathRenderer
                             nodes={currentFormula.lhs}
                             className="text-[24px] leading-none font-serif"
@@ -1708,14 +1669,14 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                           <span className="text-[24px] leading-none font-sans">{currentFormula.relations?.[0] ?? '='}</span>
                         </div>
                         {renderSkeletonList(puzzle.skeleton)}
-                      </AutoFitFormula>
+                      </AutoFitBox>
                     </>
                   ) : (
                     <>
-                      <div className="rounded-2xl bg-[#EDF6F7] border border-transparent dark:bg-[#0E1A1C]/80 dark:border-[#243D42] px-4 py-5 flex items-center overflow-x-auto min-h-[108px]">
-                        <div className="shrink-0 w-max min-w-full flex items-center justify-center">
-                          <MathRenderer className="text-xl text-[#102A2E] dark:text-[#E6F4F5]" nodes={fullAnswerNodes}/>
-                        </div>
+                      <div className="rounded-2xl bg-[#EDF6F7] border border-transparent dark:bg-[#0E1A1C]/80 dark:border-[#243D42] px-3 py-5 flex items-center min-h-[108px]">
+                        <AutoFitBox minScale={0.34} depsKey={currentFormula.id + '-' + roundKey}>
+                          <MathRenderer className="text-xl text-[#102A2E] dark:text-[#E6F4F5]" nodes={fullAnswerNodes} />
+                        </AutoFitBox>
                       </div>
                       <div className={`flex flex-col gap-2 ${status !== 'idle' ? 'pointer-events-none' : ''}`}>
                         {identifyOptions.map((opt) => {
@@ -1796,10 +1757,10 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                       {currentFormula.title}
                     </h4>
 
-                    <div className="rounded-2xl bg-[#EDF6F7] border border-transparent dark:bg-[#0E1A1C]/80 dark:border-[#243D42] px-4 py-3 flex items-center overflow-x-auto shrink-0">
-                      <div className="shrink-0 w-max min-w-full flex items-center justify-center">
+                    <div className="rounded-2xl bg-[#EDF6F7] border border-transparent dark:bg-[#0E1A1C]/80 dark:border-[#243D42] px-3 py-3 flex items-center shrink-0">
+                      <AutoFitBox minScale={0.34} depsKey={currentFormula.id + '-' + roundKey}>
                         <MathRenderer nodes={fullAnswerNodes} className="text-xl text-[#102A2E] dark:text-[#E6F4F5]" />
-                      </div>
+                      </AutoFitBox>
                     </div>
 
                     <div

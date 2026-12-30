@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Folder as FolderModel, Formula } from '../types/models';
 import { db } from '../db/database';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { MathRenderer, UnitRenderer } from './MathRenderer';
+import { AutoFitBox, MathRenderer, UnitRenderer } from './MathRenderer';
 import {
   Folder as FolderIcon,
   Trash2,
@@ -215,8 +215,8 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
             <button onClick={e => handleDeleteFormula(formula.id, e)} className="p-1.5 rounded-lg text-red-500" aria-label="Удалить формулу"><Trash2 className="w-4 h-4" /></button>
           </div>}
         </div>
-        <div className="bg-[#EDF6F7] dark:bg-[#0E1A1C]/80 p-3 rounded-xl overflow-x-auto border border-transparent dark:border-[#243D42]">
-          <div className="shrink-0 w-max min-w-full flex items-center justify-center text-center">
+        <div className="bg-[#EDF6F7] dark:bg-[#0E1A1C]/80 p-3 rounded-xl border border-transparent dark:border-[#243D42]">
+          <AutoFitBox minScale={0.34} depsKey={formula.id + '-' + formula.rhsParts.length}>
             <MathRenderer nodes={formula.lhs} />
             <span className="font-sans px-[8.5px] shrink-0">{formula.relations?.[0] ?? '='}</span>
             {formula.rhsParts.map((part, idx) => (
@@ -225,7 +225,7 @@ export function CatalogView({ isEditMode, onSetEditMode, selectedFolderId, onSel
                 <MathRenderer nodes={part} />
               </div>
             ))}
-          </div>
+          </AutoFitBox>
         </div>
         {formula.variables.length > 0 && <div>
           <button onClick={() => toggleFormulaExpanded(formula.id)} className="flex items-center justify-between w-full text-xs text-[#4F6F75] hover:text-[#0E7490] pt-1">
